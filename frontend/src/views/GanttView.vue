@@ -248,6 +248,7 @@ import StatsBar from '@/components/StatsBar.vue'
 import SmartScheduleModal from '@/components/SmartScheduleModal.vue'
 import { ElMessage } from 'element-plus'
 import { openDetail, selected } from '@/composables/useTaskSelection'
+import { formatGanttSubrow } from '@/utils/ganttDate'
 const taskStore = useTaskStore()
 const stats = ref(false),
   filters = ref(false),
@@ -563,9 +564,10 @@ function layout() {
         const title = escapeText(t.text)
         const project = projectsName(t.projectId)
         const expanded = String(t.id) === selected.value && !!document.getElementById('task-detail')
-        // 任务名下的紧凑副行：开始 / 结束 / 天数，格式沿用基线三列（YYYY-MM-DD + 天数）。
-        const sub = `<span class="task-sub">${dates} · ${t.duration} 天</span>`
-        return `<button class="task-name" aria-expanded="${expanded}" data-task="${escapeText(String(t.id))}" title="${title} · ${project} · ${dates} · ${t.duration} 天" aria-pressed="${String(t.id) === selected.value}"><i class="${escapeText(t.status || 'TODO')}"></i><span>${title}</span>${sub}</button>`
+        // 任务名下的紧凑副行：同一年内 MM-DD – MM-DD · N 天，跨年补全年份；窄窗（<600px）由样式隐藏。
+        const subText = formatGanttSubrow(t.start_date, t.end_date, t.duration)
+        const sub = `<span class="task-sub">${subText}</span>`
+        return `<button class="task-name" aria-expanded="${expanded}" data-task="${escapeText(String(t.id))}" title="${title} · ${project} · ${dates} · ${t.duration} 天" aria-pressed="${String(t.id) === selected.value}"><span class="task-main"><i class="${escapeText(t.status || 'TODO')}"></i><span class="task-label">${title}</span></span>${sub}</button>`
       },
     },
   ]

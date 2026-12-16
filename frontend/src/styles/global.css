@@ -642,7 +642,7 @@ kbd {
   color: var(--text-secondary);
 }
 .plot-caption span,
-.task-name {
+.task-main {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -726,23 +726,46 @@ i.IN_PROGRESS,
   border-left: 1px solid var(--primary);
 }
 .plot .task-name {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  gap: 2px;
   height: 100%;
-  line-height: 24px;
+  line-height: 20px;
   font-size: 14px;
   color: var(--text);
   width: 100%;
   text-align: left;
   padding: 3px;
-  flex-wrap: wrap;
-  align-content: center;
+}
+.plot .task-main {
+  flex-wrap: nowrap;
+  width: 100%;
+  min-width: 0;
+}
+.plot .task-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* 任务名下的紧凑日期副行（开始 – 结束 · 天数），不占时间轴宽度 */
-.task-sub {
-  flex-basis: 100%;
-  line-height: 13px;
-  font-size: 11px;
+.plot .task-sub {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  line-height: 16px;
+  font-size: 12px;
   color: var(--text-secondary);
   padding-left: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plot .grouped .task-sub {
+  padding-left: 0;
 }
 .plot .gantt_tree_content {
   height: 100%;
@@ -765,18 +788,13 @@ i.IN_PROGRESS,
 .plot .gantt_grid_data .task-name:hover {
   background: transparent;
 }
-.plot .compact-grid .task-name span:not(.task-sub) {
+.plot .compact-grid .task-label {
   display: -webkit-box;
   white-space: normal;
-  -webkit-line-clamp: 1;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   line-height: 21px;
   overflow-wrap: anywhere;
-}
-.task-name span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .plot .gantt_task_line,
 .task-bar {
@@ -1072,6 +1090,10 @@ i.IN_PROGRESS,
   }
 }
 
+/* 警示消息文字与图标对齐设计规范警示色（浅色 #A34B00 / 深色 #FFC281，双模式 ≥ 4.5:1） */
+.el-message.el-message--warning {
+  --el-message-text-color: var(--warning);
+}
 .el-message-box {
   width: min(420px, 100vw - 24px);
 }
@@ -1183,6 +1205,9 @@ html:root.dark {
   }
   .gantt-tools .muted {
     font-size: 12px;
+  }
+  .plot .task-sub {
+    display: none;
   }
 }
 @container (max-width:340px) {
