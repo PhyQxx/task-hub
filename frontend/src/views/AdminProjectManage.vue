@@ -12,7 +12,26 @@
     </div>
 
     <div class="card table-card">
-      <el-table v-loading="loading" :data="projects" style="width: 100%" height="100%">
+      <ul v-if="compact" v-loading="loading" class="compact-table">
+        <AdminCompactRow
+          v-for="row in projects"
+          :key="row.projectId"
+          :title="row.name"
+          :badge="row.stats.completion + '%'"
+          @edit="editProject(row)"
+          @remove="handleDelete(row)"
+        >
+          {{ projectStatus(row.status) }} · {{ row.ownerNickname || row.ownerId || '系统' }} · ID {{ row.projectId }}
+          <template #extra>
+            {{ row.description || '暂无描述' }}<br>
+            待处理 {{ row.stats.todo }} · 进行中 {{ row.stats.doing }} · 已完成 {{ row.stats.done }} · 已阻塞 {{ row.stats.blocked }}
+          </template>
+        </AdminCompactRow>
+        <li v-if="!loading && !loadError && !projects.length" class="empty-state" role="status">
+          暂无数据
+        </li>
+      </ul>
+      <el-table v-else v-loading="loading" :data="projects" style="width: 100%" height="100%">
         <el-table-column label="项目名称" min-width="200">
           <template #default="{ row }">
             <div class="project-cell">
@@ -103,12 +122,15 @@
 </template>
 
 <script setup lang="ts">
+import AdminCompactRow from '@/components/AdminCompactRow.vue'
+import { useCompactTable } from '@/composables/useCompactTable'
 import { confirmRemoval } from '@/composables/confirmRemoval'
 import { ref, onMounted, onBeforeUnmount, reactive } from 'vue'
 import { useProjectStore } from '@/stores'
 import { projectApi, taskApi, memberApi } from '@/api'
 import { ElMessage } from 'element-plus'
 
+const compact = useCompactTable()
 const projectStore = useProjectStore()
 const projects = ref<any[]>([])
 const loadError = ref(false)
@@ -124,6 +146,11 @@ const form = reactive({
   description: '',
   status: 'active',
 })
+
+function projectStatus(status?: string) {
+  const labels: Record<string, string> = { planning: '筹备中', active: '进行中', completed: '已结项', archived: '已归档' }
+  return status ? labels[status.toLowerCase()] || status : '—'
+}
 
 async function fetchProjects() {
   loadError.value = false

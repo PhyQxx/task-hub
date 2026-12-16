@@ -12,7 +12,26 @@
     </div>
 
     <div class="card table-card">
-      <el-table v-loading="loading" :data="members" style="width: 100%" height="100%">
+      <ul v-if="compact" v-loading="loading" class="compact-table">
+        <AdminCompactRow
+          v-for="row in members"
+          :key="row.memberId"
+          :title="row.nickname"
+          :badge="row.role === 'admin' ? '管理员' : '成员'"
+          :disable-delete="row.memberId === authStore.memberId"
+          @edit="editMember(row)"
+          @remove="handleDelete(row)"
+        >
+          ID {{ row.memberId }} · 负载 {{ getMemberLoad(row.memberId) }}%
+          <template #extra>
+            手机号 {{ row.phone || '—' }}
+          </template>
+        </AdminCompactRow>
+        <li v-if="!loading && !loadError && !members.length" class="empty-state" role="status">
+          暂无数据
+        </li>
+      </ul>
+      <el-table v-else v-loading="loading" :data="members" style="width: 100%" height="100%">
         <el-table-column label="成员" min-width="200">
           <template #default="{ row }">
             <div class="user-cell">
@@ -101,12 +120,15 @@
 </template>
 
 <script setup lang="ts">
+import AdminCompactRow from '@/components/AdminCompactRow.vue'
+import { useCompactTable } from '@/composables/useCompactTable'
 import { confirmRemoval } from '@/composables/confirmRemoval'
 import { ref, onMounted, reactive } from 'vue'
 import { memberApi, taskApi } from '@/api'
 import { useMemberStore, useAuthStore } from '@/stores'
 import { ElMessage } from 'element-plus'
 
+const compact = useCompactTable()
 const memberStore = useMemberStore()
 const authStore = useAuthStore()
 const members = ref<any[]>([])

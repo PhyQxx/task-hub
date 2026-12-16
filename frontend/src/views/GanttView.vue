@@ -1,12 +1,13 @@
 <template>
   <div class="gantt-view">
     <Teleport to="#tools">
-      <el-input v-model="filterKeyword" class="search-input" placeholder="搜索任务" clearable>
+      <el-input ref="searchInput" v-model="filterKeyword" class="search-input" placeholder="搜索任务" clearable>
         <template #prefix>
           <HubIcon name="search" />
         </template>
       </el-input>
       <button
+        ref="filterToggle"
         class="icon-btn"
         title="筛选"
         aria-label="筛选"
@@ -29,7 +30,7 @@
           按人
         </button>
       </div>
-      <div class="segmented">
+      <div class="segmented scale-buttons">
         <button
           v-for="scale in timeScales"
           :key="scale.key"
@@ -39,9 +40,26 @@
           {{ scale.label }}
         </button>
       </div>
+      <el-dropdown class="compact-actions" trigger="click" popper-class="touch-menu">
+        <button class="btn" :aria-label="'时间刻度，' + scaleLabel">
+          {{ scaleLabel }}<HubIcon name="down" :size="14" />
+        </button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item
+              v-for="scale in timeScales"
+              :key="scale.key"
+              :aria-current="timeScale === scale.key"
+              @click="timeScale = scale.key"
+            >
+              {{ scale.label }}
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
       <span v-if="viewer" class="muted">只读</span>
       <span class="spacer" />
-      <el-dropdown class="compact-actions" trigger="click">
+      <el-dropdown class="compact-actions" trigger="click" popper-class="touch-menu">
         <button class="icon-btn" aria-label="更多时间轴操作">
           <HubIcon name="more" />
         </button>
@@ -82,27 +100,27 @@
       </button>
     </div>
     <div v-if="filters" class="filters">
-      <el-select v-model="ganttStore.taskFilter" placeholder="快捷筛选" clearable style="width: 130px">
+      <FilterSelect v-model="ganttStore.taskFilter" label="快捷筛选" placeholder="快捷筛选" clearable style="width: 130px">
         <el-option label="我的任务" value="mine" /><el-option label="今日到期" value="today" /><el-option
           label="已阻塞"
           value="blocked"
         /><el-option label="我负责的" value="owner" />
-      </el-select>
-      <el-select v-model="filterStatus" placeholder="状态" clearable size="small" style="width: 120px">
+      </FilterSelect>
+      <FilterSelect v-model="filterStatus" label="状态" placeholder="状态" clearable size="small" style="width: 120px">
         <el-option label="待处理" value="TODO" />
         <el-option label="进行中" value="IN_PROGRESS" />
         <el-option label="已完成" value="DONE" />
         <el-option label="已阻塞" value="BLOCKED" />
-      </el-select>
-      <el-select v-model="filterPriority" placeholder="优先级" clearable size="small" style="width: 120px">
+      </FilterSelect>
+      <FilterSelect v-model="filterPriority" label="优先级" placeholder="优先级" clearable size="small" style="width: 120px">
         <el-option label="低" value="LOW" />
         <el-option label="中" value="MEDIUM" />
         <el-option label="高" value="HIGH" />
         <el-option label="紧急" value="URGENT" />
-      </el-select>
-      <el-select v-model="filterAssignee" placeholder="负责人" clearable size="small" style="width: 140px">
+      </FilterSelect>
+      <FilterSelect v-model="filterAssignee" label="负责人" placeholder="负责人" clearable size="small" style="width: 140px">
         <el-option v-for="m in memberStore.members" :key="m.memberId" :label="m.nickname" :value="m.memberId" />
-      </el-select>
+      </FilterSelect>
 
       <button class="btn" :disabled="!filtering" @click="clearFilters">
         清除筛选
@@ -146,7 +164,7 @@
         <button v-if="filtering" class="btn" @click="clearFilters">
           清除筛选
         </button>
-        <button v-if="filterKeyword" class="btn" @click="filterKeyword = ''">
+        <button v-if="filterKeyword" class="btn" @click="clearSearch">
           清空搜索
         </button>
         <button v-if="!viewer && !filtering && !filterKeyword" class="btn" @click="openCreateTask">
@@ -154,8 +172,8 @@
         </button>
       </div>
     </section>
-    <footer class="plot-caption" role="status">
-      <span>{{ count }} 项</span>
+    <footer class="plot-caption">
+      <span role="status" aria-live="polite" aria-atomic="true">{{ count }} 项</span>
       <span v-for="item in legend" :key="item.key"><i :class="item.key" />{{ item.name }} {{ item.count }}</span>
     </footer>
     <!-- 创建任务弹窗 -->
@@ -219,7 +237,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import FilterSelect from '@/components/FilterSelect.vue'
+import { nextTick, computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import gantt from 'dhtmlx-gantt'
 import 'dhtmlx-gantt/codebase/dhtmlxgantt.css'
 import { useAuthStore, useGanttStore, useMemberStore, useProjectStore, useTaskStore } from '@/stores'
@@ -257,6 +276,12 @@ const timeScale = ref<'day' | 'week' | 'month' | 'quarter'>('week')
 const ganttDim = ref<'task' | 'member'>('task')
 // 高级筛选
 const filterKeyword = ref('')
+const searchInput = ref<{ focus: () => void }>()
+async function clearSearch() {
+  filterKeyword.value = ''
+  await nextTick()
+  searchInput.value?.focus()
+}
 const filterStatus = ref('')
 const filterPriority = ref('')
 const filterAssignee = ref('')
@@ -266,6 +291,7 @@ const timeScales = [
   { key: 'month' as const, label: '月' },
   { key: 'quarter' as const, label: '季' },
 ]
+const scaleLabel = computed(() => timeScales.find((scale) => scale.key === timeScale.value)?.label)
 
 // 任务-人维度统计
 const memberTaskCount = computed(() => {
@@ -761,10 +787,13 @@ async function handleCreateTask() {
   }
 }
 
-function clearFilters() {
+const filterToggle = ref<HTMLButtonElement>()
+async function clearFilters() {
   ganttStore.setTaskFilter('')
   filterStatus.value = ''
   filterPriority.value = ''
   filterAssignee.value = ''
+  await nextTick()
+  filterToggle.value?.focus()
 }
 </script>

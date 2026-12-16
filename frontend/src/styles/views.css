@@ -443,6 +443,13 @@
   padding: 0 6px;
 }
 /* 管理视图 */
+.compact-table {
+  height: 100%;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 .table-card {
   flex: 1;
   min-height: 220px;
@@ -603,7 +610,8 @@
     margin-left: 0;
   }
   .table-card .el-button {
-    min-height: 40px;
+    min-width: 44px;
+    min-height: 44px;
   }
   .task-cell {
     padding: 6px;
@@ -616,6 +624,20 @@
   }
   .milestone-actions {
     gap: 0;
+  }
+  .kanban-card {
+    display: flex;
+    align-items: flex-start;
+  }
+  .kanban-card .card-selection {
+    position: static;
+    flex: none;
+    width: 44px;
+    height: 44px;
+  }
+  .kanban-card .card-content {
+    min-width: 0;
+    padding-left: 0;
   }
   .card-content .card-title {
     font-size: 15px;

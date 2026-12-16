@@ -256,8 +256,7 @@ onBeforeUnmount(() => {
 .cmd-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.4);
-  backdrop-filter: blur(4px);
+  background: #0005;
   z-index: 2000;
   display: flex;
   justify-content: center;
@@ -298,6 +297,11 @@ onBeforeUnmount(() => {
   color: var(--text);
   font-size: 16px;
   outline: none;
+}
+
+.cmd-input::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
 }
 
 .cmd-esc {
@@ -351,7 +355,10 @@ onBeforeUnmount(() => {
 }
 .item-shortcut {
   font-size: 12px;
-  opacity: 0.5;
+  color: var(--text-secondary);
+}
+.cmd-item.active .item-shortcut {
+  color: var(--primary);
 }
 
 .cmd-no-results {

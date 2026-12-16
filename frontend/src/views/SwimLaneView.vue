@@ -1,11 +1,11 @@
 <template>
   <div class="swimlane-view">
     <Teleport to="#tools">
-      <el-select v-model="viewDate" size="small" class="date-select">
+      <FilterSelect v-model="viewDate" label="日期范围" size="small" class="date-select">
         <el-option label="近两周" :value="14" />
         <el-option label="近一个月" :value="30" />
         <el-option label="近三个月" :value="90" />
-      </el-select>
+      </FilterSelect>
     </Teleport>
 
     <div v-loading="taskStore.loading" class="swimlane-board">
@@ -78,6 +78,7 @@
 </template>
 
 <script setup lang="ts">
+import FilterSelect from '@/components/FilterSelect.vue'
 import { ref, computed } from 'vue'
 import { useTaskStore, useMemberStore } from '@/stores'
 import type { Task } from '@/types'

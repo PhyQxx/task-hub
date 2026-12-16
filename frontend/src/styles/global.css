@@ -6,6 +6,7 @@
   --text: #202124;
   --text-secondary: #5a616b;
   --border: #dde0e5;
+  --control-outline: #80858e;
   --primary: #005dc4;
   --primary-bg: #ddebff;
   --focus: #0864d9;
@@ -28,6 +29,7 @@ html.dark {
   --text: #f4f5f7;
   --text-secondary: #b4bac5;
   --border: #3b3e45;
+  --control-outline: #838995;
   --primary: #83bbff;
   --primary-bg: #193d66;
   --focus: #82b8ff;
@@ -474,7 +476,7 @@ h3 {
 .picker {
   margin: 4px 12px 0;
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-outline);
   position: relative;
   padding: 0;
 }
@@ -540,7 +542,7 @@ h3 {
 }
 .toolbar .search-input .el-input__wrapper {
   background: var(--nav);
-  box-shadow: none;
+  box-shadow: inset 0 0 0 1px var(--control-outline);
   border-radius: 7px;
   font-size: 13px;
 }
@@ -1017,8 +1019,21 @@ i.IN_PROGRESS,
   .icon-btn {
     min-width: 44px;
   }
-  .gantt-tools .segmented button {
-    min-height: 36px;
+  .gantt-tools .segmented button,
+  .gantt-tools .compact-actions button,
+  .filter-control .el-select__wrapper,
+  .touch-menu .el-dropdown-menu__item,
+  .touch-menu .el-select-dropdown__item {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .touch-menu .el-select-dropdown__item {
+    line-height: 44px;
+  }
+  .touch-menu [aria-current='true'] {
+    color: var(--primary);
+    background: var(--primary-bg);
+    font-weight: 600;
   }
   .toolbar .el-input__wrapper {
     min-height: 36px;
@@ -1145,7 +1160,8 @@ html:root.dark {
 .el-dropdown-menu__item svg {
   margin-right: 8px;
 }
-@container (max-width:375px) {
+@container (max-width:599px) {
+  .gantt-view .scale-buttons,
   .gantt-view .gantt-tools > button {
     display: none;
   }
@@ -1175,4 +1191,13 @@ html:root.dark {
   .toolbar .context {
     width: 100%;
   }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
 }

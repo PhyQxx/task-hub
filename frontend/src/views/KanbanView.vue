@@ -1,7 +1,7 @@
 <template>
   <div class="kanban-view">
     <Teleport to="#tools">
-      <el-input v-model="filterKeyword" class="search-input" placeholder="搜索任务" clearable>
+      <el-input ref="searchInput" v-model="filterKeyword" class="search-input" placeholder="搜索任务" clearable>
         <template #prefix>
           <HubIcon name="search" />
         </template>
@@ -19,9 +19,9 @@
           按成员
         </button>
       </div>
-      <el-select v-model="filterAssignee" placeholder="负责人" clearable size="small" style="width: 124px">
+      <FilterSelect ref="assigneeSelect" v-model="filterAssignee" label="负责人" placeholder="负责人" clearable size="small" style="width: 124px">
         <el-option v-for="m in memberStore.members" :key="m.memberId" :label="m.nickname" :value="m.memberId" />
-      </el-select>
+      </FilterSelect>
       <span class="spacer" />
       <span v-if="viewer" class="muted">只读</span>
       <button class="icon-btn" aria-label="任务统计" title="任务统计" :aria-expanded="stats" @click="stats = !stats">
@@ -29,18 +29,20 @@
       </button>
     </div>
     <StatsBar v-if="stats" />
+    <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{{ filteredTasks.length }} 项</span>
     <div v-if="!taskStore.loading && !taskStore.error && !filteredTasks.length" class="empty-state" role="status">
       {{ filterKeyword || filterAssignee ? '没有匹配的任务' : '还没有任务' }}
-      <button v-if="filterKeyword" class="btn" @click="filterKeyword = ''">
+      <button v-if="filterKeyword" class="btn" @click="clearSearch">
         清空搜索
       </button>
-      <button v-if="filterAssignee" class="btn" @click="filterAssignee = ''">
+      <button v-if="filterAssignee" class="btn" @click="clearAssignee">
         清除筛选
       </button>
     </div>
     <SkeletonBoard v-if="taskStore.loading && !taskStore.tasks.length" type="kanban" :cols="columns.length" />
     <div
       v-else-if="filteredTasks.length"
+      ref="board"
       class="kanban-board"
       :style="{ gridTemplateColumns: `repeat(${columns.length}, minmax(var(--column-width),1fr))` }"
     >
@@ -255,8 +257,9 @@
 </template>
 
 <script setup lang="ts">
+import FilterSelect from '@/components/FilterSelect.vue'
 import { confirmRemoval } from '@/composables/confirmRemoval'
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { nextTick, ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useProjectStore, useTaskStore, useMemberStore, useAuthStore } from '@/stores'
 import { taskApi } from '@/api'
 import type { Task } from '@/types'
@@ -280,7 +283,22 @@ const authStore = useAuthStore()
 const dimension = ref<'status' | 'member'>('status')
 
 const filterKeyword = ref('')
+const searchInput = ref<{ focus: () => void }>()
+async function clearSearch() {
+  filterKeyword.value = ''
+  await nextTick()
+  searchInput.value?.focus()
+}
 const filterAssignee = ref('')
+const board = ref<HTMLElement>()
+const assigneeSelect = ref<InstanceType<typeof FilterSelect>>()
+async function clearAssignee() {
+  filterAssignee.value = ''
+  await nextTick()
+  const first = board.value?.querySelector<HTMLButtonElement>('[data-task]')
+  if (first) first.focus()
+  else assigneeSelect.value?.focus()
+}
 
 const filteredTasks = computed(() => {
   let tasks = taskStore.tasks

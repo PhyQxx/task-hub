@@ -3,12 +3,12 @@
     <Teleport to="#tools">
       <div class="filter-group">
         <el-input v-model="search" placeholder="搜索任务标题..." size="small" class="search-input" clearable />
-        <el-select v-model="filterStatus" placeholder="所有状态" size="small" clearable class="filter-select">
+        <FilterSelect v-model="filterStatus" label="状态" placeholder="所有状态" size="small" clearable class="filter-select">
           <el-option label="待处理" value="TODO" />
           <el-option label="进行中" value="IN_PROGRESS" />
           <el-option label="已完成" value="DONE" />
           <el-option label="已阻塞" value="BLOCKED" />
-        </el-select>
+        </FilterSelect>
         <el-button type="primary" size="small" @click="openCreate">
           + 新增任务
         </el-button>
@@ -21,7 +21,25 @@
     </div>
 
     <div class="card table-card">
-      <el-table v-loading="loading" :data="filteredTasks" style="width: 100%" height="100%">
+      <ul v-if="compact" v-loading="loading" class="compact-table">
+        <AdminCompactRow
+          v-for="row in filteredTasks"
+          :key="row.taskId || row.id"
+          :task-id="String(row.taskId || row.id)"
+          :title="row.title"
+          :badge="statusLabel(row.status)"
+          @remove="handleDelete(row)"
+        >
+          {{ row.progress ?? 0 }}% · {{ getProjectName(row.projectId || row.project_id) }} · ID {{ row.taskId || row.id }}
+          <template #extra>
+            {{ row.mappedAssignee }} · {{ row.priority }} · {{ row.startDate || '-' }} → {{ row.endDate || '-' }}
+          </template>
+        </AdminCompactRow>
+        <li v-if="!loading && !loadError && !filteredTasks.length" class="empty-state" role="status">
+          暂无数据
+        </li>
+      </ul>
+      <el-table v-else v-loading="loading" :data="filteredTasks" style="width: 100%" height="100%">
         <el-table-column label="任务 ID" prop="taskId" width="100" />
         <el-table-column label="任务名称" min-width="240">
           <template #default="{ row }">
@@ -141,6 +159,9 @@
 </template>
 
 <script setup lang="ts">
+import FilterSelect from '@/components/FilterSelect.vue'
+import AdminCompactRow from '@/components/AdminCompactRow.vue'
+import { useCompactTable } from '@/composables/useCompactTable'
 import { confirmRemoval } from '@/composables/confirmRemoval'
 import { ref, onMounted, onBeforeUnmount, computed, reactive } from 'vue'
 import { useTaskStore, useProjectStore } from '@/stores'
@@ -149,6 +170,7 @@ import { ElMessage } from 'element-plus'
 import { openDetail, selected } from '@/composables/useTaskSelection'
 import dayjs from 'dayjs'
 
+const compact = useCompactTable()
 const taskStore = useTaskStore(),
   projectStore = useProjectStore()
 const tasks = ref<any[]>([])
