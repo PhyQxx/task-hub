@@ -107,13 +107,14 @@ describe('useWebSocket 鉴权 URL 构造与连接生命周期', () => {
     await nextTick()
     expect(createdClients[0].reconnectDelay).toBe(0)
     expect(createdClients[0].deactivate).toHaveBeenCalled()
-    expect(sockJsUrls.at(-1)).toBe('/ws?token=tok-user-b')
+    expect(sockJsUrls[sockJsUrls.length - 1]).toBe('/ws?token=tok-user-b')
 
     // 清理登录态后立即断开并停止重连
     auth.clearSession()
     await nextTick()
-    expect(createdClients.at(-1).reconnectDelay).toBe(0)
-    expect(createdClients.at(-1).deactivate).toHaveBeenCalled()
+    const latestClient = createdClients[createdClients.length - 1]
+    expect(latestClient.reconnectDelay).toBe(0)
+    expect(latestClient.deactivate).toHaveBeenCalled()
     expect(connected.value).toBe(false)
   })
 })
