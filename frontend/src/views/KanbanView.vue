@@ -30,7 +30,8 @@
     </div>
     <StatsBar v-if="stats" />
     <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{{ filteredTasks.length }} 项</span>
-    <div v-if="!taskStore.loading && !taskStore.error && !filteredTasks.length" class="empty-state" role="status">
+    <!-- 空态仅作为看板上方的一行提示，四列始终渲染，保持结构与拖入能力 -->
+    <div v-if="!taskStore.loading && !taskStore.error && !filteredTasks.length" class="board-notice" role="status">
       {{ filterKeyword || filterAssignee ? '没有匹配的任务' : '还没有任务' }}
       <button v-if="filterKeyword" class="btn" @click="clearSearch">
         清空搜索
@@ -41,7 +42,7 @@
     </div>
     <SkeletonBoard v-if="taskStore.loading && !taskStore.tasks.length" type="kanban" :cols="columns.length" />
     <div
-      v-else-if="filteredTasks.length"
+      v-else
       ref="board"
       class="kanban-board"
       :style="{ gridTemplateColumns: `repeat(${columns.length}, minmax(var(--column-width),1fr))` }"

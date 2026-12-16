@@ -92,7 +92,12 @@ const navigationItems = [{ path: '/', label: '首页概览', icon: 'logo' }, ...
   ...p,
   id: p.path,
   shortcut: '',
-  action: () => router.push(p.path),
+  action: () => {
+    // 跳转后把焦点移到新页面的标题，而不是留在旧页面元素或 body 上。
+    router.push(p.path).then(() => requestAnimationFrame(() => {
+      document.getElementById('page-title')?.focus({ preventScroll: true })
+    }))
+  },
 }))
 let previous: HTMLElement | null
 function open() {

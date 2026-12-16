@@ -221,7 +221,9 @@ async function handleSaveLog() {
     handleReset()
     await fetchLogs()
   } catch (e: any) {
-    ElMessage.error('保存失败')
+    // 后端返回了明确原因（如“该日期工作日志已存在”）时直接展示，否则用通用文案。
+    const reason = e instanceof Error ? e.message.trim() : ''
+    ElMessage.error(reason && reason !== 'Network Error' ? reason : '保存失败')
   } finally {
     saving.value = false
   }

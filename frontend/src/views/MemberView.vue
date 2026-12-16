@@ -228,6 +228,7 @@ async function loadMembers() {
   }
 }
 
+// 后端可能返回小写角色码（admin/user）或大写（ADMIN/USER），统一转大写后映射。
 function roleKey(role: string): string {
   const map: Record<string, string> = {
     ADMIN: 'admin',
@@ -237,7 +238,7 @@ function roleKey(role: string): string {
     QA: 'qa',
     OPS: 'ops',
   }
-  return map[role] || 'member'
+  return map[role.toUpperCase()] || 'member'
 }
 
 function roleLabel(role: string): string {
@@ -252,7 +253,7 @@ function roleLabel(role: string): string {
     MEMBER: '成员',
     VIEWER: '访客',
   }
-  return map[role] || role
+  return map[role.toUpperCase()] || role
 }
 
 onBeforeUnmount(() => window.removeEventListener('task-updated', loadMembers))

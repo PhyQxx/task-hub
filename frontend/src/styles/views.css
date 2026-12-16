@@ -565,6 +565,20 @@
 .kanban-view .empty-state {
   min-height: 100px;
 }
+/* 无任务/无匹配时的一行提示，看板四列照常渲染在下方 */
+.kanban-view .board-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 20px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  background: var(--surface-1);
+}
+.kanban-view .board-notice .btn {
+  padding: 4px 12px;
+}
 .member-basic,
 .dashboard-content > *,
 .admin-dashboard .m-info {

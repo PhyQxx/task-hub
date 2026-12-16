@@ -23,7 +23,9 @@
           <HubIcon name="sidebar" :size="19" />
         </button>
         <div class="view-heading">
-          <h1>{{ pages.find((p) => p.path === route.path)?.label }}</h1>
+          <h1 id="page-title" tabindex="-1">
+            {{ pages.find((p) => p.path === route.path)?.label }}
+          </h1>
           <span
             v-if="!route.path.startsWith('/admin') && route.name !== 'member'"
             class="context"

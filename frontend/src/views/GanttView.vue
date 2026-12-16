@@ -350,6 +350,10 @@ const legend = computed(() =>
   })),
 )
 let ready = false
+// 窄屏（详情全宽断点以下）首次渲染把「今天」滚进视野，左侧留 30px 上下文；null 表示尚未应用。
+let initialScroll: number | null = null
+const NARROW_BREAKPOINT_PX = 599
+const NARROW_TODAY_CONTEXT_PX = 30
 function reload() {
   return Promise.all([
     taskStore.fetchTasks(projectStore.currentProjectId),
@@ -485,7 +489,14 @@ function renderData() {
   gantt.clearAll()
   gantt.parse({ data: normalizedTasks, links: numericLinks })
   for (const id of collapsed) if (gantt.isTaskExists(id)) gantt.close(id)
-  gantt.scrollTo(scroll.x, scroll.y)
+  // 窄屏首次进入时把「今天」带到视野内（左侧留少量上下文）；桌面初始视野不变。
+  // 只在尚未应用初始定位时执行一次，之后（含筛选、缩放切换、重渲染）一律沿用当前滚动位置。
+  if (initialScroll === null && ganttContainer.value!.clientWidth <= NARROW_BREAKPOINT_PX) {
+    initialScroll = Math.max(0, gantt.posFromDate(new Date()) - NARROW_TODAY_CONTEXT_PX)
+    gantt.scrollTo(initialScroll, scroll.y)
+  } else {
+    gantt.scrollTo(scroll.x, scroll.y)
+  }
   if (focused)
     Array.from(ganttContainer.value!.querySelectorAll<HTMLElement>('[data-task]'))
       .find((el) => el.dataset.task === focused)
@@ -552,7 +563,9 @@ function layout() {
         const title = escapeText(t.text)
         const project = projectsName(t.projectId)
         const expanded = String(t.id) === selected.value && !!document.getElementById('task-detail')
-        return `<button class="task-name" aria-expanded="${expanded}" data-task="${escapeText(String(t.id))}" title="${title} · ${project} · ${dates} · ${t.duration} 天" aria-pressed="${String(t.id) === selected.value}"><i class="${escapeText(t.status || 'TODO')}"></i><span>${title}</span></button>`
+        // 任务名下的紧凑副行：开始 / 结束 / 天数，格式沿用基线三列（YYYY-MM-DD + 天数）。
+        const sub = `<span class="task-sub">${dates} · ${t.duration} 天</span>`
+        return `<button class="task-name" aria-expanded="${expanded}" data-task="${escapeText(String(t.id))}" title="${title} · ${project} · ${dates} · ${t.duration} 天" aria-pressed="${String(t.id) === selected.value}"><i class="${escapeText(t.status || 'TODO')}"></i><span>${title}</span>${sub}</button>`
       },
     },
   ]

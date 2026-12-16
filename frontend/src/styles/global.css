@@ -733,6 +733,16 @@ i.IN_PROGRESS,
   width: 100%;
   text-align: left;
   padding: 3px;
+  flex-wrap: wrap;
+  align-content: center;
+}
+/* 任务名下的紧凑日期副行（开始 – 结束 · 天数），不占时间轴宽度 */
+.task-sub {
+  flex-basis: 100%;
+  line-height: 13px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  padding-left: 15px;
 }
 .plot .gantt_tree_content {
   height: 100%;
@@ -755,10 +765,10 @@ i.IN_PROGRESS,
 .plot .gantt_grid_data .task-name:hover {
   background: transparent;
 }
-.plot .compact-grid .task-name span {
+.plot .compact-grid .task-name span:not(.task-sub) {
   display: -webkit-box;
   white-space: normal;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   line-height: 21px;
   overflow-wrap: anywhere;

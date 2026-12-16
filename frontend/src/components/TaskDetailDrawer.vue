@@ -185,7 +185,7 @@
       </div>
 
       <div v-else class="empty-state" role="alert">
-        {{ denied ? '无权查看此任务' : '无法加载任务' }}<button class="btn" @click="loadTask">
+        {{ denied ? '无权查看此任务' : '无法加载任务' }}<button v-if="!denied" class="btn" @click="loadTask">
           重试
         </button>
       </div>
@@ -465,6 +465,11 @@ watch([() => props.visible, () => props.taskId], async ([visible, id]) => {
     }
     if (!overlay.value && origin?.matches(':focus-visible') && !following.value)
       panel.value?.querySelector('strong')?.focus()
+    else if (!overlay.value) {
+      // WebKit 鼠标点击不给按钮焦点：并排打开时显式聚焦任务行，保证 ↑↓ 继续联动。
+      const row = rows().find((el) => el.dataset.task === id)
+      if (document.activeElement !== row) row?.focus({ preventScroll: true })
+    }
   } else {
     generation++
     task.value = null
