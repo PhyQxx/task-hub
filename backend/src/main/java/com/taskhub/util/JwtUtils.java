@@ -16,6 +16,10 @@ public class JwtUtils {
     @Value("${task-hub.jwt.secret:TaskHubSecretKey2026PhyQxxTeamTaskTracker}")
     private String secret;
 
+    /** Token 默认有效期 7 天（604800000 ms），可通过 task-hub.jwt.expiration-ms 覆盖 */
+    @Value("${task-hub.jwt.expiration-ms:604800000}")
+    private long expirationMs;
+
     private SecretKey getSigningKey() {
         byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
         if (keyBytes.length < 32) {
@@ -27,15 +31,27 @@ public class JwtUtils {
     }
 
     public String generateToken(String memberId, String nickname, String role) {
+        return generateToken(memberId, nickname, role, expirationMs);
+    }
+
+    /** 支持指定有效期签发 JWT（便于测试与灵活过期策略） */
+    public String generateToken(String memberId, String nickname, String role, long ttlMs) {
+        Date now = new Date();
+        Date exp = new Date(now.getTime() + ttlMs);
         return Jwts.builder()
                 .subject(memberId)
                 .claims(Map.of(
-                        "nickname", nickname,
-                        "role", role != null ? role : "member"
+                        "nickname", nickname != null ? nickname : "",
+                        "role", role != null ? role : "user"
                 ))
-                .issuedAt(new Date())
+                .issuedAt(now)
+                .expiration(exp)
                 .signWith(getSigningKey())
                 .compact();
+    }
+
+    public Date getExpirationFromToken(String token) {
+        return parseClaims(token).getExpiration();
     }
 
     public String getMemberIdFromToken(String token) {

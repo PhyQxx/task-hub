@@ -1,5 +1,6 @@
 package com.taskhub.controller;
 
+import com.taskhub.config.JwtAuthenticationFilter.LoginUser;
 import com.taskhub.dto.TaskCreateDTO;
 import com.taskhub.dto.TaskUpdateDTO;
 import com.taskhub.dto.DependencyDTO;
@@ -12,7 +13,6 @@ import com.taskhub.vo.ApiResponse;
 import com.taskhub.vo.TaskHistoryVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -25,16 +25,24 @@ public class TaskController {
     private final TaskService taskService;
     private final ProjectPermissionService permissionService;
 
-    private boolean isGlobalAdmin() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+    private boolean isGlobalAdmin(Authentication auth) {
         return auth != null && auth.getAuthorities().stream()
             .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
     }
 
+    /** 统一从已认证的 JWT Principal 读取当前用户 memberId，忽略客户端可伪造的 X-User-Id 请求头 */
+    private String currentMemberId(Authentication auth) {
+        if (auth != null && auth.getPrincipal() instanceof LoginUser loginUser) {
+            return loginUser.memberId();
+        }
+        throw new IllegalStateException("无法获取当前用户信息");
+    }
+
     @PostMapping
     public ApiResponse<Task> create(@RequestBody TaskCreateDTO dto,
-                                    @RequestHeader(value = "X-User-Id", defaultValue = "system") String userId) {
-        if (!permissionService.canEdit(dto.getProjectId(), userId, isGlobalAdmin())) {
+                                    Authentication authentication) {
+        String userId = currentMemberId(authentication);
+        if (!permissionService.canEdit(dto.getProjectId(), userId, isGlobalAdmin(authentication))) {
             return ApiResponse.error(403, "无权在该项目中创建任务");
         }
         return ApiResponse.success(taskService.create(dto, userId));
@@ -50,19 +58,30 @@ public class TaskController {
     @PutMapping("/{taskId}")
     public ApiResponse<?> update(@PathVariable String taskId,
                                      @RequestBody TaskUpdateDTO dto,
-                                     @RequestHeader(value = "X-User-Id", defaultValue = "system") String userId) {
+                                     Authentication authentication) {
+        String userId = currentMemberId(authentication);
+        boolean admin = isGlobalAdmin(authentication);
         Task task = taskService.getById(taskId);
-        if (task != null && !permissionService.canEdit(task.getProjectId(), userId, isGlobalAdmin())) {
-            return ApiResponse.error(403, "无权编辑该任务");
+        if (task != null) {
+            if (!permissionService.canEdit(task.getProjectId(), userId, admin)) {
+                return ApiResponse.error(403, "无权编辑该任务");
+            }
+            // 若更新请求指定了不同的目标 projectId（跨项目移动），必须同时校验目标项目写权限
+            if (dto != null && dto.getProjectId() != null && !dto.getProjectId().trim().isEmpty()
+                    && !dto.getProjectId().equals(task.getProjectId())
+                    && !permissionService.canEdit(dto.getProjectId(), userId, admin)) {
+                return ApiResponse.error(403, "无权将任务移动至目标项目");
+            }
         }
         return ApiResponse.success(taskService.update(taskId, dto, userId));
     }
 
     @DeleteMapping("/{taskId}")
     public ApiResponse<Void> delete(@PathVariable String taskId,
-                                    @RequestHeader(value = "X-User-Id", defaultValue = "system") String userId) {
+                                    Authentication authentication) {
+        String userId = currentMemberId(authentication);
         Task task = taskService.getById(taskId);
-        if (task != null && !permissionService.isOwnerOrAdmin(task.getProjectId(), userId, isGlobalAdmin())) {
+        if (task != null && !permissionService.isOwnerOrAdmin(task.getProjectId(), userId, isGlobalAdmin(authentication))) {
             return ApiResponse.error(403, "无权删除该任务");
         }
         taskService.delete(taskId, userId);

@@ -1,10 +1,12 @@
 package com.taskhub.controller;
 
+import com.taskhub.config.JwtAuthenticationFilter.LoginUser;
 import com.taskhub.dto.MilestoneCreateDTO;
 import com.taskhub.entity.Milestone;
 import com.taskhub.service.MilestoneService;
 import com.taskhub.vo.ApiResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -18,7 +20,10 @@ public class MilestoneController {
 
     @PostMapping
     public ApiResponse<Milestone> create(@RequestBody MilestoneCreateDTO dto,
-                                          @RequestHeader(value = "X-User-Id", defaultValue = "system") String userId) {
+                                          Authentication authentication) {
+        String userId = (authentication != null && authentication.getPrincipal() instanceof LoginUser loginUser)
+                ? loginUser.memberId()
+                : "system";
         return ApiResponse.success(milestoneService.create(dto, userId));
     }
 

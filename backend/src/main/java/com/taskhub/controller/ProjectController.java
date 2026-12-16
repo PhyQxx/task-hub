@@ -1,5 +1,6 @@
 package com.taskhub.controller;
 
+import com.taskhub.config.JwtAuthenticationFilter.LoginUser;
 import com.taskhub.dto.ProjectCreateDTO;
 import com.taskhub.dto.ProjectUpdateDTO;
 import com.taskhub.entity.Project;
@@ -9,7 +10,6 @@ import com.taskhub.service.ProjectService;
 import com.taskhub.vo.ApiResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -22,10 +22,17 @@ public class ProjectController {
     private final ProjectService projectService;
     private final ProjectPermissionService permissionService;
 
-    private boolean isGlobalAdmin() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+    private boolean isGlobalAdmin(Authentication auth) {
         return auth != null && auth.getAuthorities().stream()
             .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+    }
+
+    /** 统一从已认证的 JWT Principal 读取当前用户 memberId，忽略客户端可伪造的 X-User-Id 请求头 */
+    private String currentMemberId(Authentication auth) {
+        if (auth != null && auth.getPrincipal() instanceof LoginUser loginUser) {
+            return loginUser.memberId();
+        }
+        throw new IllegalStateException("无法获取当前用户信息");
     }
 
     @PostMapping
@@ -50,8 +57,9 @@ public class ProjectController {
     @PutMapping("/{projectId}")
     public ApiResponse<Project> update(@PathVariable String projectId,
                                         @RequestBody ProjectUpdateDTO dto,
-                                        @RequestHeader(value = "X-User-Id", defaultValue = "system") String userId) {
-        if (!permissionService.isOwnerOrAdmin(projectId, userId, isGlobalAdmin())) {
+                                        Authentication authentication) {
+        String userId = currentMemberId(authentication);
+        if (!permissionService.isOwnerOrAdmin(projectId, userId, isGlobalAdmin(authentication))) {
             return ApiResponse.error(403, "无权修改该项目");
         }
         return ApiResponse.success(projectService.update(projectId, dto));
@@ -59,8 +67,9 @@ public class ProjectController {
 
     @DeleteMapping("/{projectId}")
     public ApiResponse<Void> delete(@PathVariable String projectId,
-                                    @RequestHeader(value = "X-User-Id", defaultValue = "system") String userId) {
-        if (!permissionService.isOwnerOrAdmin(projectId, userId, isGlobalAdmin())) {
+                                    Authentication authentication) {
+        String userId = currentMemberId(authentication);
+        if (!permissionService.isOwnerOrAdmin(projectId, userId, isGlobalAdmin(authentication))) {
             return ApiResponse.error(403, "无权删除该项目");
         }
         projectService.delete(projectId);
@@ -88,7 +97,8 @@ public class ProjectController {
 
     @GetMapping("/{projectId}/my-role")
     public ApiResponse<String> myRole(@PathVariable String projectId,
-                                       @RequestHeader(value = "X-User-Id", defaultValue = "system") String userId) {
+                                       Authentication authentication) {
+        String userId = currentMemberId(authentication);
         String role = permissionService.getRole(projectId, userId);
         return ApiResponse.success(role != null ? role : "none");
     }

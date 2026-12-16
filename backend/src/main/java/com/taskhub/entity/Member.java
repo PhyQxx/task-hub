@@ -1,6 +1,7 @@
 package com.taskhub.entity;
 
 import com.baomidou.mybatisplus.annotation.*;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Data;
 import java.time.LocalDateTime;
 
@@ -19,6 +20,8 @@ public class Member {
     private Float weeklyCapacity;
     private Integer isActive;
     private String phone;
+    // 纵深防御：允许反序列化（新增成员入参），禁止任何场景序列化输出密码字段
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String password;
     private String avatar;
     private String email;
