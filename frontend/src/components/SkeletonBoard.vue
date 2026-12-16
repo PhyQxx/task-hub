@@ -1,16 +1,16 @@
 <template>
-  <div class="skeleton-board" :class="{ 'is-kanban': type === 'kanban' }">
+  <div class="skeleton-board" role="status" aria-label="正在加载任务" :class="{ 'is-kanban': type === 'kanban' }">
     <div v-for="i in cols" :key="i" class="skeleton-col">
       <div class="skeleton-header">
-        <div class="skeleton-dot shine"></div>
-        <div class="skeleton-line shine" style="width: 40%"></div>
+        <div class="skeleton-dot shine" />
+        <div class="skeleton-line shine" style="width: 40%" />
       </div>
       <div class="skeleton-cards">
         <div v-for="j in 3" :key="j" class="skeleton-card">
-          <div class="skeleton-line shine" style="width: 80%; height: 14px; margin-bottom: 12px"></div>
+          <div class="skeleton-line shine" style="width: 80%; height: 14px; margin-bottom: 12px" />
           <div class="skeleton-meta">
-            <div class="skeleton-line shine" style="width: 30%"></div>
-            <div class="skeleton-dot shine" style="width: 20px; height: 20px"></div>
+            <div class="skeleton-line shine" style="width: 30%" />
+            <div class="skeleton-dot shine" style="width: 20px; height: 20px" />
           </div>
         </div>
       </div>
@@ -39,7 +39,7 @@ defineProps<{
   display: flex;
   flex-direction: column;
   background: var(--surface-1);
-  border-radius: var(--radius-lg);
+
   border: 1px solid var(--border);
   padding: 12px;
 }
@@ -72,8 +72,8 @@ defineProps<{
 
 .skeleton-card {
   background: var(--surface-2);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-strong);
+
+  border-bottom: 1px solid var(--border);
   padding: 12px;
 }
 

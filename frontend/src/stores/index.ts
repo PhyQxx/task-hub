@@ -6,6 +6,7 @@ import { projectApi, taskApi, ganttApi, memberApi, workLogApi } from '@/api'
 
 export const useProjectStore = defineStore('project', () => {
   const projects = ref<Project[]>([])
+  let initialized = false
   const currentProjectId = ref<string>('')
   const currentProject = computed(() => projects.value.find((p) => p.projectId === currentProjectId.value))
 
@@ -15,9 +16,11 @@ export const useProjectStore = defineStore('project', () => {
       ...p,
       projectId: p.project_id || p.projectId || p.id,
     }))
-    if (projects.value.length && !currentProjectId.value) {
+    if (currentProjectId.value && !currentProject.value) currentProjectId.value = projects.value[0]?.projectId || ''
+    if (projects.value.length && !currentProjectId.value && !initialized) {
       currentProjectId.value = projects.value[0].projectId
     }
+    initialized = true
   }
 
   async function selectProject(id: string) {
@@ -53,19 +56,19 @@ export const useTaskStore = defineStore('task', () => {
   const tasks = ref<Task[]>([])
   const loading = ref(false)
 
+  let latest = 0
+  const error = ref('')
   async function fetchTasks(projectId: string) {
+    const request = ++latest
     loading.value = true
+    error.value = ''
     try {
-      // 如果 projectId 为空，获取所有任务
-      if (!projectId) {
-        const res = await taskApi.listAll()
-        tasks.value = res.data || []
-      } else {
-        const res = await taskApi.list(projectId)
-        tasks.value = res.data || []
-      }
+      const res = await (projectId ? taskApi.list(projectId) : taskApi.listAll())
+      if (request === latest) tasks.value = res.data || []
+    } catch {
+      if (request === latest) error.value = '任务加载失败'
     } finally {
-      loading.value = false
+      if (request === latest) loading.value = false
     }
   }
 
@@ -95,6 +98,7 @@ export const useTaskStore = defineStore('task', () => {
   return {
     tasks,
     loading,
+    error,
     todoTasks,
     inProgressTasks,
     blockedTasks,
@@ -112,10 +116,15 @@ export const useGanttStore = defineStore('gantt', () => {
   // 快捷筛选：mine | today | blocked | owner | ''（全部）
   const taskFilter = ref<string>('')
 
+  let latest = 0
+  const error = ref('')
   async function fetchGanttData(projectId: string) {
+    const request = ++latest
+    error.value = ''
     loading.value = true
     try {
       const res = await ganttApi.getData(projectId)
+      if (request !== latest) return
       // 兼容两种响应结构，后端返回 snake_case，转为驼峰以匹配前端类型
       const d = res.data ?? {}
       const rawTasks = d.data || d.tasks || []
@@ -128,8 +137,10 @@ export const useGanttStore = defineStore('gantt', () => {
         links: d.links || [],
         milestones: d.milestones || [],
       }
+    } catch {
+      if (request === latest) error.value = '时间轴加载失败'
     } finally {
-      loading.value = false
+      if (request === latest) loading.value = false
     }
   }
 
@@ -137,7 +148,7 @@ export const useGanttStore = defineStore('gantt', () => {
     taskFilter.value = f
   }
 
-  return { ganttData, loading, taskFilter, fetchGanttData, setTaskFilter }
+  return { ganttData, error, loading, taskFilter, fetchGanttData, setTaskFilter }
 })
 
 export const useMemberStore = defineStore('member', () => {
@@ -221,7 +232,7 @@ export const useNotificationStore = defineStore('notification', () => {
 })
 
 export const useUIStore = defineStore('ui', () => {
-  const theme = ref<'light' | 'dark' | 'auto'>( (localStorage.getItem('theme') as any) || 'auto')
+  const theme = ref<'light' | 'dark' | 'auto'>((localStorage.getItem('theme') as any) || 'auto')
 
   function toggleTheme() {
     if (theme.value === 'light') theme.value = 'dark'
@@ -232,10 +243,14 @@ export const useUIStore = defineStore('ui', () => {
 
   function applyTheme() {
     localStorage.setItem('theme', theme.value)
-    const effectiveTheme = theme.value === 'auto'
-      ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-      : theme.value
+    const effectiveTheme =
+      theme.value === 'auto'
+        ? window.matchMedia('(prefers-color-scheme: dark)').matches
+          ? 'dark'
+          : 'light'
+        : theme.value
 
+    document.documentElement.classList.toggle('dark', effectiveTheme === 'dark')
     if (effectiveTheme === 'dark') {
       document.documentElement.setAttribute('data-theme', 'dark')
     } else {

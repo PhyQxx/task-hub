@@ -16,3 +16,8 @@ declare module 'dhtmlx-gantt' {
   export default gantt
   export const gantt: any
 }
+
+declare module 'sockjs-client/dist/sockjs' {
+  import SockJS from 'sockjs-client'
+  export default SockJS
+}

@@ -1,46 +1,67 @@
 <template>
   <div class="worklog-view">
-    <div class="view-header">
-      <div class="header-left">
-        <h1 class="view-title">工作日志</h1>
-        <p class="view-subtitle">记录每日点滴，沉淀团队价值</p>
-      </div>
-      <div class="header-right">
-        <button class="btn btn-ghost" @click="exportCsv">📥 导出报告</button>
-      </div>
+    <Teleport to="#tools">
+      <button class="btn btn-ghost" @click="exportCsv">
+        <HubIcon name="export" />导出报告
+      </button>
+    </Teleport>
+    <div v-if="loadError" class="alert" role="alert">
+      日志加载失败 <button @click="fetchLogs">
+        重试
+      </button>
     </div>
 
     <div class="worklog-content">
-      <!-- Left: Form & Stats -->
       <aside class="content-left">
         <div class="card log-form-card">
-          <div class="card-title">📝 新建日志</div>
-          <el-form label-position="top">
+          <div class="card-title">
+            新建日志
+          </div>
+          <el-form label-position="top" :disabled="saving" @submit.prevent>
             <div class="form-row">
               <el-form-item label="日期">
-                <el-date-picker v-model="logDate" type="date" format="YYYY-MM-DD" value-format="YYYY-MM-DD" style="width:100%" />
+                <el-date-picker
+                  v-model="logDate"
+                  type="date"
+                  format="YYYY-MM-DD"
+                  value-format="YYYY-MM-DD"
+                  style="width: 100%"
+                />
               </el-form-item>
               <el-form-item label="关联任务">
-                <el-select v-model="logForm.taskId" placeholder="选择任务 (可选)" clearable filterable style="width:100%">
-                  <el-option v-for="task in taskStore.tasks" :key="task.id" :label="task.title" :value="String(task.id)" />
+                <el-select
+                  v-model="logForm.taskId"
+                  placeholder="选择任务 (可选)"
+                  clearable
+                  filterable
+                  style="width: 100%"
+                >
+                  <el-option
+                    v-for="task in taskStore.tasks"
+                    :key="task.id"
+                    :label="task.title"
+                    :value="String(task.taskId || task.id)"
+                  />
                 </el-select>
               </el-form-item>
             </div>
 
-            <el-form-item label="🔵 今日进展" required>
+            <el-form-item label="今日进展" required>
               <el-input v-model="logForm.todayProgress" type="textarea" :rows="3" placeholder="完成了哪些具体工作？" />
             </el-form-item>
 
-            <el-form-item label="🗓 明日计划">
+            <el-form-item label="明日计划">
               <el-input v-model="logForm.tomorrowPlan" type="textarea" :rows="2" placeholder="下一步的核心目标..." />
             </el-form-item>
 
-            <el-form-item label="⚠️ 风险与阻碍">
+            <el-form-item label="风险与阻碍">
               <el-input v-model="logForm.blockers" type="textarea" :rows="2" placeholder="是否有进度卡点？" />
             </el-form-item>
 
             <div class="form-actions">
-              <button class="btn btn-ghost" @click="handleReset">重置</button>
+              <button :disabled="saving" class="btn btn-ghost" @click="handleReset">
+                重置
+              </button>
               <button class="btn btn-primary" :disabled="saving" @click="handleSaveLog">
                 {{ saving ? '保存中...' : '提交日志' }}
               </button>
@@ -49,7 +70,9 @@
         </div>
 
         <div class="card stats-card">
-          <div class="card-title">📊 汇总统计</div>
+          <div class="card-title">
+            汇总统计
+          </div>
           <div class="stats-grid">
             <div class="stat-box">
               <span class="stat-val">{{ logs.length }}</span>
@@ -67,10 +90,11 @@
         </div>
       </aside>
 
-      <!-- Right: History -->
-      <main class="content-right">
+      <section class="content-right">
         <div class="history-header">
-          <h3 class="card-title">📜 历史记录</h3>
+          <h3 class="card-title">
+            历史记录
+          </h3>
           <el-date-picker
             v-model="filterDate"
             type="date"
@@ -85,44 +109,52 @@
         </div>
 
         <div v-loading="loading" class="log-list">
-          <div v-if="!logs.length" class="empty-state">
-            <span class="empty-icon">📝</span>
+          <div v-if="!loadError && !loading && !logs.length" class="empty-state">
+            <span class="empty-icon" />
             <p>{{ filterDate ? '所选日期暂无记录' : '暂无任何日志记录' }}</p>
           </div>
 
           <div v-for="log in logs" :key="log.id" class="log-item">
             <div class="log-item-header">
               <div class="log-meta">
-                <span class="log-date">{{ log.date }}</span>
+                <span class="log-date">{{ log.date || log.logDate }}</span>
                 <span v-if="log.taskId" class="task-badge">{{ getTaskTitle(log.taskId) }}</span>
               </div>
-              <button class="icon-btn" @click="handleEdit(log)">✏️</button>
+              <button class="icon-btn" :disabled="saving" aria-label="填入日志" @click="handleEdit(log)">
+                <HubIcon name="edit" />
+              </button>
             </div>
 
             <div class="log-item-body">
               <div class="log-chunk">
-                <span class="chunk-label">PROGRESS</span>
-                <p class="chunk-text">{{ log.todayDone || '未记录进展' }}</p>
+                <span class="chunk-label">进展</span>
+                <p class="chunk-text">
+                  {{ log.todayDone || '未记录进展' }}
+                </p>
               </div>
               <div class="log-chunk">
-                <span class="chunk-label">PLAN</span>
-                <p class="chunk-text">{{ log.tomorrowPlan || '未记录计划' }}</p>
+                <span class="chunk-label">计划</span>
+                <p class="chunk-text">
+                  {{ log.tomorrowPlan || '未记录计划' }}
+                </p>
               </div>
               <div v-if="log.blockedReason" class="log-chunk risk">
-                <span class="chunk-label">RISK</span>
-                <p class="chunk-text">{{ log.blockedReason }}</p>
+                <span class="chunk-label">风险</span>
+                <p class="chunk-text">
+                  {{ log.blockedReason }}
+                </p>
               </div>
             </div>
           </div>
         </div>
-      </main>
+      </section>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
-import { useProjectStore, useTaskStore, useWorkLogStore } from '@/stores'
+import { useProjectStore, useTaskStore } from '@/stores'
 import type { WorkLog } from '@/types'
 import { workLogApi } from '@/api'
 import { ElMessage } from 'element-plus'
@@ -130,11 +162,11 @@ import dayjs from 'dayjs'
 
 const projectStore = useProjectStore()
 const taskStore = useTaskStore()
-const workLogStore = useWorkLogStore()
 
 const logDate = ref(dayjs().format('YYYY-MM-DD'))
 const filterDate = ref<string | null>(dayjs().format('YYYY-MM-DD'))
 const saving = ref(false)
+const loadError = ref(false)
 const loading = ref(false)
 const logs = ref<WorkLog[]>([])
 
@@ -146,24 +178,30 @@ const logForm = ref({
 })
 
 function getTaskTitle(taskId: string) {
-  return taskStore.tasks.find(t => String(t.id) === String(taskId))?.title || ''
+  return (
+    taskStore.tasks.find((t) => String(t.taskId) === String(taskId) || String(t.id) === String(taskId))?.title || ''
+  )
 }
 
+let lastRequest = 0
 async function fetchLogs() {
+  loadError.value = false
+  const request = ++lastRequest
   loading.value = true
   try {
-    const dateParam = filterDate.value || undefined
-    const res = await workLogApi.list({ date: dateParam })
+    const res = await workLogApi.list(filterDate.value ? { date: filterDate.value } : undefined)
+    if (request !== lastRequest) return
     const raw = res.data
     logs.value = (raw as any)?.data ?? (Array.isArray(raw) ? raw : [])
   } catch {
-    logs.value = []
+    loadError.value = true
   } finally {
-    loading.value = false
+    if (request === lastRequest) loading.value = false
   }
 }
 
 async function handleSaveLog() {
+  if (!logDate.value) return ElMessage.warning('请选择日志日期')
   if (!logForm.value.todayProgress.trim()) {
     ElMessage.warning('请填写今日进展')
     return
@@ -183,7 +221,9 @@ async function handleSaveLog() {
     handleReset()
     await fetchLogs()
   } catch (e: any) {
-    ElMessage.error('保存失败')
+    // 后端返回了明确原因（如“该日期工作日志已存在”）时直接展示，否则用通用文案。
+    const reason = e instanceof Error ? e.message.trim() : ''
+    ElMessage.error(reason && reason !== 'Network Error' ? reason : '保存失败')
   } finally {
     saving.value = false
   }
@@ -195,30 +235,37 @@ function handleReset() {
 }
 
 function handleEdit(log: WorkLog) {
+  if (Object.values(logForm.value).some(Boolean) && !confirm('用这条日志覆盖正在填写的内容？')) return
   logForm.value = {
     taskId: String(log.taskId || ''),
     todayProgress: log.todayDone || '',
     tomorrowPlan: log.tomorrowPlan || '',
     blockers: log.blockedReason || '',
   }
-  logDate.value = log.date
-  window.scrollTo({ top: 0, behavior: 'smooth' })
+  logDate.value = log.date || (log as any).logDate
+  document.querySelector('.log-form-card')?.scrollIntoView({ block: 'start' })
 }
 
-const riskCount = computed(() => logs.value.filter(l => l.currentStatus === '有风险' || l.currentStatus === '已阻塞' || l.blockedReason).length)
-const uniqueTaskCount = computed(() => new Set(logs.value.filter(l => l.taskId).map(l => l.taskId)).size)
+const riskCount = computed(
+  () =>
+    logs.value.filter((l) => l.currentStatus === '有风险' || l.currentStatus === '已阻塞' || l.blockedReason).length,
+)
+const uniqueTaskCount = computed(() => new Set(logs.value.filter((l) => l.taskId).map((l) => l.taskId)).size)
 
 function exportCsv() {
-  if (!logs.value.length) { ElMessage.warning('暂无日志可导出'); return }
+  if (!logs.value.length) {
+    ElMessage.warning('暂无日志可导出')
+    return
+  }
   const header = ['日期', '关联任务', '今日进展', '明日计划', '阻碍风险']
-  const rows = logs.value.map(l => [
-    l.date,
+  const rows = logs.value.map((l) => [
+    l.date || l.logDate || '',
     getTaskTitle(String(l.taskId || '')),
     (l.todayDone || '').replace(/\n/g, ' '),
     (l.tomorrowPlan || '').replace(/\n/g, ' '),
     (l.blockedReason || '').replace(/\n/g, ' '),
   ])
-  const csv = [header, ...rows].map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')
+  const csv = [header, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')
   const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -229,176 +276,12 @@ function exportCsv() {
   ElMessage.success('导出成功')
 }
 
-onMounted(async () => {
-  const pid = projectStore.currentProjectId
-  if (pid) {
-    await taskStore.fetchTasks(pid)
-    await fetchLogs()
-  }
-})
-
-watch(() => projectStore.currentProjectId, async (pid) => {
-  if (pid) {
-    await taskStore.fetchTasks(pid)
-    await fetchLogs()
-  }
-})
+onMounted(fetchLogs)
+watch(
+  () => projectStore.currentProjectId,
+  () => {
+    logForm.value.taskId = ''
+    fetchLogs()
+  },
+)
 </script>
-
-<style scoped>
-.worklog-view {
-  padding: 24px;
-  height: 100%;
-  overflow-y: auto;
-  background: var(--bg);
-}
-
-.view-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  margin-bottom: 24px;
-}
-
-.view-title { font-size: 20px; font-weight: 700; color: var(--text); margin-bottom: 4px; }
-.view-subtitle { font-size: 13px; color: var(--text-faint); }
-
-.worklog-content {
-  display: grid;
-  grid-template-columns: 380px 1fr;
-  gap: 24px;
-  align-items: start;
-}
-
-.card {
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 20px;
-  margin-bottom: 24px;
-}
-
-.card-title {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-faint);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 16px;
-}
-
-.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  margin-top: 8px;
-}
-
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-}
-
-.stat-box {
-  background: var(--surface-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  padding: 12px;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.stat-val { font-size: 18px; font-weight: 700; color: var(--text); }
-.stat-lab { font-size: 10px; color: var(--text-faint); font-weight: 600; text-transform: uppercase; }
-
-.history-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-}
-
-.log-list { display: flex; flex-direction: column; gap: 16px; }
-
-.log-item {
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 16px 20px;
-  transition: all 0.2s ease;
-}
-
-.log-item:hover { border-color: var(--text-faint); }
-
-.log-item-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-}
-
-.log-meta { display: flex; align-items: center; gap: 12px; }
-.log-date { font-size: 13px; font-weight: 700; color: var(--primary); }
-.task-badge {
-  font-size: 11px;
-  background: var(--surface-3);
-  color: var(--text-secondary);
-  padding: 2px 8px;
-  border-radius: 4px;
-  max-width: 200px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.icon-btn {
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  opacity: 0.6;
-  transition: opacity 0.15s;
-}
-.icon-btn:hover { opacity: 1; }
-
-.log-item-body { display: flex; flex-direction: column; gap: 12px; }
-.log-chunk { padding-left: 12px; border-left: 2px solid var(--border-strong); }
-.log-chunk.risk { border-left-color: var(--danger); }
-
-.chunk-label {
-  display: block;
-  font-size: 9px;
-  font-weight: 800;
-  color: var(--text-faint);
-  margin-bottom: 4px;
-  letter-spacing: 0.5px;
-}
-
-.chunk-text {
-  font-size: 13px;
-  color: var(--text-secondary);
-  line-height: 1.6;
-  margin: 0;
-}
-
-.risk .chunk-text { color: var(--danger); }
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 60px 0;
-  color: var(--text-faint);
-}
-.empty-icon { font-size: 32px; margin-bottom: 12px; opacity: 0.5; }
-
-.text-danger { color: var(--danger) !important; }
-
-@media (max-width: 900px) {
-  .worklog-content { grid-template-columns: 1fr; }
-}
-</style>

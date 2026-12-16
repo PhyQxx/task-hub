@@ -23,6 +23,7 @@ export interface Member {
   id: number
   memberId: string
   nickname: string
+  phone?: string
   avatar?: string
   role: string
   email?: string
@@ -38,6 +39,7 @@ export interface Task {
   description?: string
   status: 'TODO' | 'IN_PROGRESS' | 'BLOCKED' | 'DONE'
   priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT'
+  assignee_id?: string
   assigneeId?: string
   assigneeName?: string
   milestoneId?: string
@@ -71,6 +73,7 @@ export interface Milestone {
 // 工作日志（与后端 TaskWorkLog 实体字段对齐）
 export interface WorkLog {
   id: string
+  logDate?: string
   logId: string
   taskId?: string
   userId: string

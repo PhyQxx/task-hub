@@ -5,8 +5,12 @@
         {{ member.name.slice(0, 1) }}
       </div>
       <div class="member-info">
-        <div class="member-name">{{ member.name }}</div>
-        <div class="member-role">{{ member.role }}</div>
+        <div class="member-name">
+          {{ member.name }}
+        </div>
+        <div class="member-role">
+          {{ member.role }}
+        </div>
       </div>
       <div class="member-status" :class="'status-' + member.status">
         {{ statusLabel(member.status) }}
@@ -27,10 +31,10 @@
       </div>
     </div>
     <div class="load-bar">
-      <div class="load-bar-fill" :class="loadClass(member.load)" :style="{ width: member.load + '%' }"></div>
+      <div class="load-bar-fill" :class="loadClass(member.load)" :style="{ width: member.load + '%' }" />
     </div>
     <div v-if="member.load >= 80" class="load-warning">
-      ⚠ 超载预警
+      超载预警
     </div>
   </div>
 </template>

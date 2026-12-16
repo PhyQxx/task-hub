@@ -1,410 +1,502 @@
 <template>
-  <el-drawer
-    v-model="visible"
-    :title="task?.title || '任务详情'"
-    size="560px"
-    direction="rtl"
-    class="task-detail-drawer"
-    :destroy-on-close="true"
-    @closed="handleClosed"
-  >
-    <div v-if="loading" class="drawer-loading">
-      <div class="spinner"></div>
-    </div>
-    
-    <div v-else-if="task" class="drawer-body">
-      <!-- Top Action Bar: Status & Priority -->
-      <div class="drawer-section action-header">
-        <div class="action-item">
-          <span class="action-label">当前状态</span>
-          <el-select v-model="form.status" placeholder="选择状态" @change="autoSave" class="adaptive-select">
-            <template #prefix><span class="status-dot-mini" :class="'dot-' + form.status.toLowerCase()"></span></template>
-            <el-option label="待处理" value="TODO" />
-            <el-option label="进行中" value="IN_PROGRESS" />
-            <el-option label="已完成" value="DONE" />
-            <el-option label="已阻塞" value="BLOCKED" />
-          </el-select>
-        </div>
-        <div class="action-item">
-          <span class="action-label">优先级</span>
-          <el-select v-model="form.priority" placeholder="选择优先级" @change="autoSave" class="adaptive-select">
-            <el-option label="P0 紧急" value="URGENT" />
-            <el-option label="P1 高" value="HIGH" />
-            <el-option label="P2 中" value="MEDIUM" />
-            <el-option label="P3 低" value="LOW" />
-          </el-select>
-        </div>
+  <div v-if="visible" class="inspector-shell" :class="{ overlay }" @click.self="close">
+    <aside
+      id="task-detail"
+      ref="panel"
+      class="inspector"
+      :role="overlay ? 'dialog' : 'complementary'"
+      aria-label="任务详情"
+      :aria-modal="overlay || undefined"
+    >
+      <header>
+        <button ref="back" class="icon-btn" aria-label="关闭详情" title="关闭详情" @click="close">
+          <HubIcon name="close" /><span><HubIcon name="back" />{{ source }}</span>
+        </button>
+        <strong tabindex="-1">任务详情</strong>
+      </header>
+      <div v-if="loading" class="drawer-loading" role="status" aria-label="加载任务详情">
+        <div class="spinner" />
       </div>
 
-      <!-- Title Section -->
-      <div class="drawer-section title-section">
-        <el-input
-          v-model="form.title"
-          placeholder="任务标题"
-          class="huge-title-input"
-          @blur="autoSave"
-        />
-      </div>
-
-      <!-- Detail Grid -->
-      <div class="drawer-section details-grid">
-        <div class="grid-row">
-          <div class="grid-label"><span class="icon">👤</span> 负责人</div>
-          <div class="grid-content">
-            <el-select v-model="form.assigneeId" placeholder="未分配" clearable @change="autoSave" class="full-width-select">
-              <el-option v-for="m in memberStore.members" :key="m.memberId" :label="m.nickname" :value="m.memberId" />
-            </el-select>
+      <div v-else-if="task" class="drawer-body">
+        <p v-if="readonly" class="alert">
+          当前项目为只读
+        </p>
+        <el-form :disabled="readonly" @submit.prevent>
+          <div class="drawer-section action-header">
+            <div class="action-item">
+              <span class="action-label">当前状态</span>
+              <el-select
+                v-model="form.status"
+                aria-label="当前状态"
+                :disabled="readonly || restricted"
+                placeholder="选择状态"
+                class="adaptive-select"
+                @change="autoSave"
+              >
+                <template #prefix>
+                  <span class="status-dot-mini" :class="'dot-' + form.status?.toLowerCase()" />
+                </template>
+                <el-option label="待处理" value="TODO" />
+                <el-option label="进行中" value="IN_PROGRESS" />
+                <el-option label="已完成" value="DONE" />
+                <el-option label="已阻塞" value="BLOCKED" />
+              </el-select>
+            </div>
+            <div class="action-item">
+              <span class="action-label">优先级</span>
+              <el-select
+                v-model="form.priority"
+                aria-label="优先级"
+                placeholder="选择优先级"
+                class="adaptive-select"
+                @change="autoSave"
+              >
+                <el-option label="P0 紧急" value="URGENT" />
+                <el-option label="P1 高" value="HIGH" />
+                <el-option label="P2 中" value="MEDIUM" />
+                <el-option label="P3 低" value="LOW" />
+              </el-select>
+            </div>
           </div>
-        </div>
 
-        <div class="grid-row">
-          <div class="grid-label"><span class="icon">📅</span> 开始日期</div>
-          <div class="grid-content">
-            <el-date-picker v-model="form.startDate" type="date" value-format="YYYY-MM-DD" placeholder="设置开始日期" @change="autoSave" class="full-width-select" />
+          <div class="drawer-section title-section">
+            <el-input
+              v-model="form.title"
+              type="textarea"
+              autosize
+              aria-label="任务标题"
+              placeholder="任务标题"
+              class="huge-title-input"
+              @blur="autoSave"
+            />
           </div>
-        </div>
 
-        <div class="grid-row">
-          <div class="grid-label"><span class="icon">🏁</span> 截止日期</div>
-          <div class="grid-content">
-            <el-date-picker v-model="form.endDate" type="date" value-format="YYYY-MM-DD" placeholder="设置截止日期" @change="autoSave" class="full-width-select" />
+          <div class="drawer-section details-grid">
+            <div class="grid-row">
+              <div class="grid-label">
+                项目
+              </div>
+              <el-select v-if="manual && auth.role === 'admin'" v-model="form.projectId" aria-label="项目">
+                <el-option v-for="p in projects.projects" :key="p.projectId" :label="p.name" :value="p.projectId" />
+              </el-select>
+              <span v-else>{{
+                projects.projects.find((p) => p.projectId === form.projectId)?.name || form.projectId
+              }}</span>
+            </div>
+            <div class="grid-row">
+              <div class="grid-label">
+                负责人
+              </div>
+              <div class="grid-content">
+                <el-select
+                  v-model="form.assigneeId"
+                  aria-label="负责人"
+                  :disabled="readonly || restricted"
+                  placeholder="未分配"
+                  clearable
+                  class="full-width-select"
+                  @change="autoSave"
+                >
+                  <el-option
+                    v-for="m in memberStore.members"
+                    :key="m.memberId"
+                    :label="m.nickname"
+                    :value="m.memberId"
+                  />
+                </el-select>
+              </div>
+            </div>
+
+            <div class="grid-row">
+              <div class="grid-label">
+                开始日期
+              </div>
+              <div class="grid-content">
+                <el-date-picker
+                  v-model="form.startDate"
+                  :clearable="false"
+                  aria-label="开始日期"
+                  type="date"
+                  value-format="YYYY-MM-DD"
+                  placeholder="设置开始日期"
+                  class="full-width-select"
+                  @change="autoSave"
+                />
+              </div>
+            </div>
+
+            <div class="grid-row">
+              <div class="grid-label">
+                截止日期
+              </div>
+              <div class="grid-content">
+                <el-date-picker
+                  v-model="form.endDate"
+                  :clearable="false"
+                  aria-label="截止日期"
+                  type="date"
+                  value-format="YYYY-MM-DD"
+                  placeholder="设置截止日期"
+                  class="full-width-select"
+                  @change="autoSave"
+                />
+              </div>
+            </div>
+
+            <div class="grid-row">
+              <div class="grid-label">
+                完成进度
+              </div>
+              <div class="grid-content slider-content">
+                <el-slider v-model="form.progress" aria-label="完成进度" :min="0" :max="100" @change="autoSave" />
+                <span class="progress-val">{{ form.progress }}%</span>
+              </div>
+            </div>
           </div>
-        </div>
 
-        <div class="grid-row">
-          <div class="grid-label"><span class="icon">📈</span> 完成进度</div>
-          <div class="grid-content slider-content">
-            <el-slider v-model="form.progress" :min="0" :max="100" @change="autoSave" />
-            <span class="progress-val">{{ form.progress }}%</span>
+          <div class="drawer-section desc-section">
+            <div class="section-header">
+              任务描述
+            </div>
+            <el-input
+              v-model="form.description"
+              aria-label="任务描述"
+              type="textarea"
+              :rows="3"
+              placeholder="添加任务详情、背景或验收标准..."
+              class="modern-textarea"
+              @blur="autoSave"
+            />
           </div>
+        </el-form>
+
+        <div class="drawer-section comment-section">
+          <div class="section-header">
+            讨论
+          </div>
+          <TaskComments
+            ref="comments"
+            :key="taskId || 0"
+            :readonly="readonly"
+            :task-id="String(task.taskId || task.id)"
+          />
         </div>
       </div>
 
-      <!-- Description Section -->
-      <div class="drawer-section desc-section">
-        <div class="section-header">
-          <span class="icon">📄</span> 任务描述
-        </div>
-        <el-input
-          v-model="form.description"
-          type="textarea"
-          :rows="6"
-          placeholder="添加任务详情、背景或验收标准..."
-          class="modern-textarea"
-          @blur="autoSave"
-        />
+      <div v-else class="empty-state" role="alert">
+        {{ denied ? '无权查看此任务' : '无法加载任务' }}<button v-if="!denied" class="btn" @click="loadTask">
+          重试
+        </button>
       </div>
-
-      <!-- Discussion Section -->
-      <div class="drawer-section comment-section">
-        <div class="section-header">
-          <span class="icon">💬</span> 讨论
-        </div>
-        <TaskComments :task-id="String(task.taskId || task.id)" />
-      </div>
-    </div>
-
-    <template #footer>
-      <div class="drawer-footer">
-        <button class="btn btn-ghost text-danger" @click="handleDelete">🗑 删除任务</button>
-        <div class="spacer"></div>
-        <Transition name="fade" mode="out-in">
-          <span v-if="saving" class="save-status" key="saving">
-            <span class="dot-pulse"></span> 正在保存...
-          </span>
-          <span v-else-if="saveError" class="save-status error" key="error">
-            <span class="error-icon">⚠️</span> 同步失败 <button class="retry-btn" @click="autoSave">重试</button>
-          </span>
-          <span v-else class="save-status success" key="saved">
-            <span class="check-icon">✓</span> 已同步
-          </span>
-        </Transition>
-      </div>
-    </template>
-  </el-drawer>
+      <footer v-if="task && !readonly && !loading" class="drawer-footer">
+        <button
+          v-if="owner && !restricted"
+          :disabled="saving"
+          class="icon-btn text-danger"
+          title="删除任务"
+          aria-label="删除任务"
+          @click="handleDelete"
+        >
+          <HubIcon name="trash" />
+        </button>
+        <span role="status" :class="{ 'text-danger': saveError }">{{
+          saving ? '保存中…' : saveError ? '保存失败，已保留修改' : dirty ? '未保存' : manual ? '' : '已同步'
+        }}</span>
+        <button v-if="manual" class="btn" :disabled="saving" @click="close">
+          取消
+        </button>
+        <button v-if="manual || saveError" class="btn btn-primary" :disabled="saving || !dirty" @click="save">
+          {{ saveError ? '重试' : '保存' }}
+        </button>
+      </footer>
+    </aside>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { ref, watch, reactive } from 'vue'
-import { useTaskStore, useMemberStore } from '@/stores'
-import { taskApi } from '@/api'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { confirmRemoval } from '@/composables/confirmRemoval'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useAuthStore, useProjectStore, useTaskStore, useMemberStore } from '@/stores'
+import { permissionApi, taskApi } from '@/api'
+import { ElMessage } from 'element-plus'
+import { following } from '@/composables/useTaskSelection'
 import TaskComments from './TaskComments.vue'
-
-const props = defineProps<{
-  taskId: string | null
-  visible: boolean
-}>()
-
+const props = defineProps<{ visible: boolean; taskId: string | null; manual?: boolean; source?: string }>()
 const emit = defineEmits(['update:visible', 'updated', 'deleted'])
-
-const taskStore = useTaskStore()
-const memberStore = useMemberStore()
-
-const visible = ref(props.visible)
-const loading = ref(false)
-const saving = ref(false)
-const saveError = ref(false)
+const auth = useAuthStore(),
+  projects = useProjectStore(),
+  tasks = useTaskStore(),
+  memberStore = useMemberStore()
+const restricted = computed(() => props.manual && auth.role !== 'admin')
+const denied = ref(false)
+const readonly = ref(false),
+  owner = ref(false)
+const comments = ref<InstanceType<typeof TaskComments>>()
+const panel = ref<HTMLElement>(),
+  back = ref<HTMLButtonElement>()
 const task = ref<any>(null)
-
+const loading = ref(false),
+  saving = ref(false),
+  saveError = ref(false)
 const form = reactive({
   title: '',
+  projectId: '',
   status: 'TODO',
   priority: 'MEDIUM',
   assigneeId: '',
   startDate: '',
   endDate: '',
-  description: '',
   progress: 0,
+  description: '',
 })
-
-watch(() => props.visible, (v) => {
-  visible.value = v
-  if (v && props.taskId) {
-    loadTask()
-  }
-})
-
-watch(visible, (v) => {
-  emit('update:visible', v)
-})
-
-async function loadTask() {
-  if (!props.taskId) return
-  loading.value = true
-  saveError.value = false
-  try {
-    const t = taskStore.tasks.find(x => String(x.taskId || x.id) === String(props.taskId))
-    if (t) {
-      task.value = t
-      Object.assign(form, {
-        title: t.title,
-        status: t.status,
-        priority: t.priority,
-        assigneeId: t.assigneeId || '',
-        startDate: t.startDate || '',
-        endDate: t.endDate || '',
-        description: t.description || '',
-        progress: t.progress || 0,
-      })
-    }
-  } catch (e) {
-    ElMessage.error('加载任务失败')
-  } finally {
-    loading.value = false
-  }
+const saved = ref('')
+const dirty = computed(() => !!task.value && saved.value !== JSON.stringify(form))
+const breakpoint = window.matchMedia('(max-width:1199px)')
+const overlay = ref(breakpoint.matches)
+let generation = 0
+let origin: HTMLElement | null = null
+let historyEntry = false
+let previousIds: string[] = []
+let boardOffset: number | undefined
+function rows() {
+  return Array.from(document.querySelectorAll<HTMLElement>('.main [data-task]'))
+}
+function restoreFocus(id: string | null) {
+  const current = rows()
+  const index = previousIds.indexOf(id || '')
+  const row = current.find((el) => el.dataset.task === id)
+  const target =
+    row ||
+    (index >= 0 ? current[Math.min(index, current.length - 1)] : undefined) ||
+    (origin?.isConnected ? origin : document.querySelector<HTMLElement>('.main .empty-state button,.toolbar button'))
+  target?.focus({ preventScroll: true })
 }
 
-async function autoSave() {
-  if (!task.value || !props.taskId) return
+async function loadTask() {
+  const id = props.taskId
+  const request = ++generation
+  denied.value = false
+  loading.value = true
+  task.value = null
+  saveError.value = false
+  try {
+    const t = tasks.tasks.find((t) => String(t.taskId || t.id) === id) || (await taskApi.get(id!)).data
+    if (!t || request !== generation) return
+    const role =
+      auth.role === 'admin'
+        ? 'owner'
+        : t.projectId === projects.currentProjectId && auth.projectRole
+          ? auth.projectRole
+          : (await permissionApi.getMyRole(t.projectId)).data
+    if (request !== generation) return
+    denied.value = role === 'none'
+    if (denied.value) return
+    readonly.value = role === 'viewer'
+    owner.value = role === 'owner'
+    populate(t)
+  } catch {
+    if (request === generation) task.value = null
+  } finally {
+    if (request === generation) loading.value = false
+  }
+}
+function populate(t: any) {
+  Object.assign(form, {
+    title: t.title,
+    projectId: t.projectId,
+    status: t.status,
+    priority: t.priority || 'MEDIUM',
+    assigneeId: t.assigneeId || '',
+    startDate: t.startDate || '',
+    endDate: t.endDate || '',
+    progress: t.progress || 0,
+    description: t.description || '',
+  })
+  saved.value = JSON.stringify(form)
+  task.value = t
+}
+// 拖动或批量修改后，详情跟随列表刷新。正在编辑时保留草稿。
+watch(
+  () => tasks.tasks,
+  (rows) => {
+    if (!props.visible || !task.value || dirty.value || saving.value || loading.value) return
+    const updated = rows.find((t) => String(t.taskId || t.id) === props.taskId)
+    if (updated && updated.projectId === task.value.projectId) populate(updated)
+  },
+)
+function autoSave() {
+  if (!props.manual) save()
+}
+async function save() {
+  if (!dirty.value || readonly.value || saving.value || !props.taskId) return
+  if (form.startDate && form.endDate && form.startDate > form.endDate) {
+    saveError.value = true
+    ElMessage.warning('截止日期不能早于开始日期')
+    return
+  }
+  if (!form.title.trim()) {
+    saveError.value = true
+    ElMessage.warning('请输入任务名称')
+    return
+  }
+  const snapshot = JSON.stringify(form)
   saving.value = true
   saveError.value = false
   try {
+    const { projectId, ...fields } = form
     await taskApi.update(props.taskId, {
-      title: form.title,
-      status: form.status,
-      priority: form.priority,
+      ...fields,
+      projectId: props.manual ? projectId : undefined,
       assigneeId: form.assigneeId || undefined,
       startDate: form.startDate || undefined,
       endDate: form.endDate || undefined,
-      description: form.description,
-      progress: form.progress,
     })
+    saved.value = snapshot
     emit('updated')
-  } catch (e) {
+    if (props.manual && !dirty.value) {
+      ElMessage.success('任务已保存')
+      if (!comments.value?.hasDraft) emit('update:visible', false)
+    }
+  } catch {
     saveError.value = true
-    console.error('Auto save failed', e)
   } finally {
-    setTimeout(() => { saving.value = false }, 800)
+    saving.value = false
   }
+  if (!saveError.value && dirty.value) autoSave()
 }
-
 async function handleDelete() {
-  if (!props.taskId) return
+  if (saving.value || !props.taskId) return
   try {
-    await ElMessageBox.confirm('确定要删除这个任务吗？此操作不可撤销。', '删除任务', {
-      type: 'warning',
-      confirmButtonText: '确认删除',
-      cancelButtonText: '取消',
-      confirmButtonClass: 'el-button--danger'
-    })
+    if (!(await confirmRemoval('确定删除「' + task.value.title + '」？此操作不可撤销。', '删除任务'))) return
+    saving.value = true
     await taskApi.delete(props.taskId)
     ElMessage.success('任务已删除')
-    visible.value = false
     emit('deleted')
-  } catch {
-    // cancelled
+    emit('update:visible', false)
+  } catch (e) {
+    if (e instanceof Error) ElMessage.error('删除失败')
+  } finally {
+    saving.value = false
   }
 }
-
-function handleClosed() {
-  task.value = null
+function canLeave() {
+  if (!props.visible) return true
+  if (saving.value || comments.value?.sending) {
+    ElMessage.info('保存中，请稍候')
+    return false
+  }
+  return (!dirty.value && !comments.value?.hasDraft) || confirm('还有未保存的内容，确定放弃修改吗？')
 }
+function close() {
+  if (canLeave()) emit('update:visible', false)
+}
+function resize() {
+  overlay.value = breakpoint.matches
+}
+function syncBackground() {
+  for (const row of rows()) {
+    const expanded = props.visible && row.dataset.task === props.taskId
+    row.setAttribute('aria-expanded', String(expanded))
+    if (expanded) row.setAttribute('aria-controls', 'task-detail')
+    else row.removeAttribute('aria-controls')
+  }
+  document
+    .querySelectorAll<HTMLElement>('.app-layout > .main, .app-layout > .navigation')
+    .forEach((el) => (el.inert = props.visible && overlay.value))
+  if (props.visible && overlay.value) back.value?.focus()
+}
+function onBack() {
+  if (!props.visible || !historyEntry) return
+  historyEntry = false
+  if (canLeave()) emit('update:visible', false)
+  else addHistory()
+}
+function addHistory() {
+  history.pushState({ ...history.state, inspecting: true }, '')
+  historyEntry = true
+}
+function keyboard(e: KeyboardEvent) {
+  if (
+    !props.visible ||
+    !['Escape', 'Tab'].includes(e.key) ||
+    e.isComposing ||
+    e.defaultPrevented ||
+    document.querySelector(
+      '.el-overlay:not([style*="display: none"]),.el-popper:not([style*="display: none"]),.cmd-overlay,.ctx-menu,.notification-panel',
+    )
+  )
+    return
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    e.stopPropagation()
+    close()
+  }
+  if (e.key === 'Tab' && overlay.value) {
+    const nodes = Array.from(panel.value!.querySelectorAll<HTMLElement>('button,input,textarea,[tabindex="0"]')).filter(
+      (el) => el.tabIndex >= 0 && el.offsetWidth && !el.matches(':disabled'),
+    )
+    const first = nodes[0],
+      last = nodes.at(-1)
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault()
+      last?.focus()
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault()
+      first?.focus()
+    }
+  }
+}
+watch([() => props.visible, () => props.taskId], async ([visible, id]) => {
+  if (visible && id) {
+    const board = document.querySelector<HTMLElement>('.kanban-board')
+    if (board && !overlay.value) boardOffset = board.scrollLeft
+    previousIds = rows().map((el) => el.dataset.task!)
+    origin = document.activeElement as HTMLElement
+    if (overlay.value && !historyEntry) addHistory()
+    loadTask()
+    await nextTick()
+    syncBackground()
+    // 并排查看时让右侧被挤出的列可见，收起后回到原来的横向位置。
+    if (board && !overlay.value) {
+      const card = rows().find((el) => el.dataset.task === id)
+      const edge = card && card.getBoundingClientRect().right - board.getBoundingClientRect().right
+      if (edge && edge > 0) board.scrollLeft += edge
+    }
+    if (!overlay.value && origin?.matches(':focus-visible') && !following.value)
+      panel.value?.querySelector('strong')?.focus()
+    else if (!overlay.value) {
+      // WebKit 鼠标点击不给按钮焦点：并排打开时显式聚焦任务行，保证 ↑↓ 继续联动。
+      const row = rows().find((el) => el.dataset.task === id)
+      if (document.activeElement !== row) row?.focus({ preventScroll: true })
+    }
+  } else {
+    generation++
+    task.value = null
+    if (historyEntry && history.state?.inspecting) history.back()
+    historyEntry = false
+    await nextTick()
+    syncBackground()
+    const board = document.querySelector<HTMLElement>('.kanban-board')
+    if (board && boardOffset !== undefined) board.scrollLeft = boardOffset
+    boardOffset = undefined
+    restoreFocus(id)
+  }
+})
+watch(overlay, async (v) => {
+  if (v && props.visible && !historyEntry) addHistory()
+  await nextTick()
+  syncBackground()
+})
+onMounted(() => {
+  breakpoint.addEventListener('change', resize)
+  window.addEventListener('keydown', keyboard, true)
+  window.addEventListener('popstate', onBack)
+})
+onBeforeUnmount(() => {
+  breakpoint.removeEventListener('change', resize)
+  window.removeEventListener('keydown', keyboard, true)
+  window.removeEventListener('popstate', onBack)
+})
+defineExpose({ canLeave })
 </script>
-
-<style scoped>
-.task-detail-drawer :deep(.el-drawer__body) {
-  padding: 0; /* Let body manage padding for better grouping */
-}
-
-.drawer-loading { display: flex; justify-content: center; padding: 100px 0; }
-.spinner { width: 32px; height: 32px; border: 3px solid var(--surface-3); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.8s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-
-.drawer-body { 
-  display: flex; 
-  flex-direction: column; 
-  height: 100%;
-  overflow-y: auto;
-  padding: 24px 32px;
-  gap: 32px;
-}
-
-.drawer-section { display: flex; flex-direction: column; }
-
-/* Action Header */
-.action-header {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-  padding-bottom: 24px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.action-item { display: flex; flex-direction: column; gap: 8px; }
-.action-label { font-size: 11px; font-weight: 700; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.5px; }
-
-.adaptive-select { width: 100%; }
-.status-dot-mini { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 4px; }
-.dot-todo { background: var(--text-faint); }
-.dot-in_progress { background: var(--primary); }
-.dot-done { background: var(--success); }
-.dot-blocked { background: var(--danger); }
-
-/* Title Section */
-.huge-title-input :deep(.el-input__wrapper) {
-  background: transparent !important;
-  box-shadow: none !important;
-  padding: 0 !important;
-}
-
-.huge-title-input :deep(.el-input__inner) {
-  font-size: 26px;
-  font-weight: 800;
-  color: var(--text);
-  height: auto;
-  line-height: 1.2;
-}
-
-/* Details Grid */
-.details-grid {
-  background: var(--surface-1);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border);
-  padding: 8px 0;
-}
-
-.grid-row {
-  display: grid;
-  grid-template-columns: 120px 1fr;
-  align-items: center;
-  padding: 10px 20px;
-  min-height: 48px;
-}
-
-.grid-row:not(:last-child) {
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.grid-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.grid-content {
-  display: flex;
-  align-items: center;
-}
-
-.full-width-select { width: 100%; }
-.full-width-select :deep(.el-input__wrapper) { background: transparent !important; box-shadow: none !important; }
-
-.slider-content { gap: 16px; }
-.slider-content :deep(.el-slider) { flex: 1; }
-.progress-val { font-size: 13px; font-weight: 700; color: var(--text-secondary); min-width: 40px; text-align: right; }
-
-/* Description & Comments */
-.section-header {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--text-secondary);
-  margin-bottom: 12px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.modern-textarea :deep(.el-textarea__inner) {
-  background: var(--surface-1) !important;
-  border: 1px solid var(--border) !important;
-  color: var(--text-secondary) !important;
-  font-size: 14px;
-  line-height: 1.6;
-  padding: 16px !important;
-  border-radius: var(--radius-md) !important;
-}
-
-/* Footer */
-.drawer-footer { display: flex; align-items: center; width: 100%; }
-.spacer { flex: 1; }
-
-.save-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-faint);
-}
-
-.save-status.success { color: var(--success); }
-.save-status.error { color: var(--danger); }
-
-.retry-btn {
-  background: var(--danger-bg);
-  color: var(--danger);
-  border: 1px solid var(--danger);
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 11px;
-  cursor: pointer;
-  margin-left: 4px;
-}
-
-.dot-pulse {
-  width: 6px;
-  height: 6px;
-  background: var(--primary);
-  border-radius: 50%;
-  animation: pulse 1.2s infinite;
-}
-
-@keyframes pulse {
-  0% { transform: scale(0.9); opacity: 0.7; }
-  50% { transform: scale(1.2); opacity: 1; }
-  100% { transform: scale(0.9); opacity: 0.7; }
-}
-
-.fade-enter-active, .fade-leave-active { transition: opacity 0.3s; }
-.fade-enter-from, .fade-leave-to { opacity: 0; }
-
-/* Overrides */
-:deep(.el-drawer) { background: var(--bg) !important; box-shadow: var(--shadow-lg) !important; }
-:deep(.el-drawer__header) { margin: 0; padding: 16px 32px; border-bottom: 1px solid var(--border-subtle); }
-:deep(.el-drawer__title) { font-size: 13px; font-weight: 700; color: var(--text-faint); text-transform: uppercase; }
-:deep(.el-drawer__footer) { border-top: 1px solid var(--border-subtle); padding: 16px 32px; background: var(--surface-1); }
-</style>

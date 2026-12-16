@@ -1,9 +1,10 @@
 import { ref, watch } from 'vue'
-import { Client, type IMessage } from '@stomp/stompjs'
+import { Client, type IMessage, type StompSubscription } from '@stomp/stompjs'
 import SockJS from 'sockjs-client/dist/sockjs'
 import { useProjectStore, useTaskStore, useGanttStore, useNotificationStore } from '@/stores'
 
 const connected = ref(false)
+let subscription: StompSubscription | undefined
 let stompClient: Client | null = null
 
 export function useWebSocket() {
@@ -19,6 +20,7 @@ export function useWebSocket() {
       webSocketFactory: () => new SockJS('/ws'),
       reconnectDelay: 5000,
       onConnect: () => {
+        subscription = undefined
         connected.value = true
         const pid = projectStore.currentProjectId
         if (pid) subscribeProject(pid)
@@ -35,14 +37,17 @@ export function useWebSocket() {
     if (stompClient?.active) {
       stompClient.deactivate()
     }
+    subscription = undefined
     stompClient = null
     connected.value = false
   }
 
   function subscribeProject(projectId: string) {
-    if (!stompClient?.active) return
-
-    stompClient.subscribe(`/topic/project/${projectId}`, (message: IMessage) => {
+    if (!stompClient?.connected) return
+    subscription?.unsubscribe()
+    subscription = undefined
+    if (!projectId) return
+    subscription = stompClient.subscribe(`/topic/project/${projectId}`, (message: IMessage) => {
       const msg = JSON.parse(message.body)
       handleMessage(msg)
     })
@@ -97,7 +102,7 @@ export function useWebSocket() {
   watch(
     () => projectStore.currentProjectId,
     (newPid) => {
-      if (newPid && stompClient?.active) {
+      if (stompClient?.connected) {
         subscribeProject(newPid)
       }
     },

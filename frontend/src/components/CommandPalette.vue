@@ -1,47 +1,65 @@
 <template>
   <Transition name="fade">
-    <div v-if="visible" class="cmd-overlay" @click.self="close">
-      <div class="cmd-dialog">
+    <div v-if="visible" class="cmd-overlay" @click.self="close()">
+      <div class="cmd-dialog" role="dialog" aria-label="命令面板" aria-modal="true" @keydown.tab.prevent="cycleFocus">
         <div class="cmd-search-wrap">
-          <span class="cmd-icon">🔍</span>
+          <span class="cmd-icon"><HubIcon name="search" /></span>
           <input
             ref="inputRef"
             v-model="query"
+            role="combobox"
+            aria-label="搜索命令与任务"
+            aria-expanded="true"
+            aria-controls="command-results"
+            :aria-activedescendant="totalItems ? 'command-' + selectedIndex : undefined"
             class="cmd-input"
             placeholder="搜索任务、导航或执行操作..."
             @keydown.down.prevent="moveDown"
             @keydown.up.prevent="moveUp"
-            @keydown.enter="executeAction"
-          />
-          <span class="cmd-esc">ESC</span>
+            @keydown.enter.prevent="!$event.isComposing && executeAction()"
+          >
+          <button ref="closeButton" type="button" class="cmd-esc" @click="close()">
+            关闭
+          </button>
         </div>
 
-        <div class="cmd-results" ref="resultsRef">
+        <div id="command-results" ref="resultsRef" role="listbox" class="cmd-results">
           <div v-for="(group, gIdx) in groups" :key="group.title" class="cmd-group">
-            <div v-if="group.items.length" class="cmd-group-title">{{ group.title }}</div>
+            <div v-if="group.items.length" class="cmd-group-title">
+              {{ group.title }}
+            </div>
             <div
               v-for="(item, iIdx) in group.items"
+              :id="'command-' + absoluteIndex(gIdx, iIdx)"
               :key="item.id"
+              role="option"
+              :aria-selected="isSelected(gIdx, iIdx)"
               class="cmd-item"
               :class="{ active: isSelected(gIdx, iIdx) }"
               @mouseenter="selectedIndex = absoluteIndex(gIdx, iIdx)"
-              @click="executeAction"
+              @click="executeAction(absoluteIndex(gIdx, iIdx))"
             >
-              <span class="item-icon">{{ item.icon }}</span>
+              <span class="item-icon"><HubIcon :name="item.icon" /></span>
               <span class="item-label">{{ item.label }}</span>
               <span v-if="item.shortcut" class="item-shortcut">{{ item.shortcut }}</span>
             </div>
           </div>
-          
+
           <div v-if="!totalItems" class="cmd-no-results">
             未找到相关结果
           </div>
         </div>
-        
+
         <div class="cmd-footer">
-          <div class="footer-tip"><span>↑↓</span> 选择</div>
-          <div class="footer-tip"><span>ENTER</span> 执行</div>
-          <div class="footer-tip"><span>ESC</span> 关闭</div>
+          <div class="footer-tip">
+            <span>↑↓</span> 选择
+          </div>
+          <div class="footer-tip">
+            <span>ENTER</span> 执行
+          </div>
+          <div class="footer-tip">
+            <span>ESC</span> 关闭
+          </div>
         </div>
       </div>
     </div>
@@ -50,53 +68,104 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import { pages } from '@/navigation'
 import { useRouter } from 'vue-router'
-import { useTaskStore, useProjectStore, useUIStore } from '@/stores'
+import { useTaskStore, useUIStore } from '@/stores'
 
+const emit = defineEmits(['refresh'])
 const router = useRouter()
 const taskStore = useTaskStore()
-const projectStore = useProjectStore()
 const uiStore = useUIStore()
 
 const visible = ref(false)
 const query = ref('')
 const selectedIndex = ref(0)
 const inputRef = ref<HTMLInputElement>()
+const closeButton = ref<HTMLButtonElement>()
+function cycleFocus() {
+  if (document.activeElement === inputRef.value) closeButton.value?.focus()
+  else inputRef.value?.focus()
+}
 const resultsRef = ref<HTMLElement>()
 
-const navigationItems = [
-  { id: 'nav-home', label: '回到 首页概览', icon: '🏠', action: () => router.push('/') },
-  { id: 'nav-gantt', label: '跳转到 甘特图', icon: '📊', action: () => router.push('/gantt') },
-  { id: 'nav-kanban', label: '跳转到 看板', icon: '📋', action: () => router.push('/kanban') },
-  { id: 'nav-member', label: '跳转到 成员负载', icon: '👥', action: () => router.push('/member') },
-  { id: 'nav-milestone', label: '跳转到 项目里程碑', icon: '🏁', action: () => router.push('/milestone') },
-  { id: 'nav-worklog', label: '跳转到 工作日志', icon: '📝', action: () => router.push('/worklog') },
-]
+const navigationItems = [{ path: '/', label: '首页概览', icon: 'logo' }, ...pages.slice(0, 6)].map((p) => ({
+  ...p,
+  id: p.path,
+  shortcut: '',
+  action: () => {
+    // 跳转后把焦点移到新页面的标题，而不是留在旧页面元素或 body 上。
+    router.push(p.path).then(() => requestAnimationFrame(() => {
+      document.getElementById('page-title')?.focus({ preventScroll: true })
+    }))
+  },
+}))
+let previous: HTMLElement | null
+function open() {
+  previous = document.activeElement as HTMLElement
+  visible.value = true
+}
+defineExpose({ open })
+watch(query, () => (selectedIndex.value = 0))
+watch(selectedIndex, () =>
+  nextTick(() => resultsRef.value?.querySelector('.active')?.scrollIntoView({ block: 'nearest' })),
+)
 
-const actionItems = computed(() => [
-  { id: 'act-new-task', label: '新建任务', icon: '➕', shortcut: 'N', action: () => { window.dispatchEvent(new CustomEvent('cmd-new-task')) } },
-  { id: 'act-theme', label: `切换到 ${uiStore.theme === 'dark' ? '明亮' : '深色'} 模式`, icon: '🌓', shortcut: 'T', action: () => { uiStore.toggleTheme() } },
-  { id: 'act-refresh', label: '刷新当前数据', icon: '🔄', shortcut: 'R', action: () => { window.location.reload() } },
-])
+const props = defineProps<{ readonly: boolean }>()
+const actionItems = computed(() =>
+  [
+    {
+      id: 'act-new-task',
+      label: '新建任务',
+      icon: 'add',
+      shortcut: 'N',
+      action: () => {
+        window.dispatchEvent(new CustomEvent('cmd-new-task'))
+      },
+    },
+    {
+      id: 'act-theme',
+      label: `切换外观`,
+      icon: 'auto',
+      shortcut: 'T',
+      action: () => {
+        uiStore.toggleTheme()
+      },
+    },
+    {
+      id: 'act-refresh',
+      label: '刷新当前数据',
+      icon: 'refresh',
+      shortcut: 'R',
+      action: () => {
+        emit('refresh')
+      },
+    },
+  ].filter((i) => !props.readonly || i.id !== 'act-new-task'),
+)
 
 const taskItems = computed(() => {
   if (!query.value) return []
   return taskStore.tasks
-    .filter(t => t.title.toLowerCase().includes(query.value.toLowerCase()))
+    .filter((t) => t.title.toLowerCase().includes(query.value.toLowerCase()))
     .slice(0, 8)
-    .map(t => ({
+    .map((t) => ({
+      shortcut: '',
       id: `task-${t.id}`,
       label: t.title,
-      icon: '📝',
-      action: () => { window.dispatchEvent(new CustomEvent('cmd-open-task', { detail: { taskId: String(t.taskId || t.id) } })) }
+      icon: 'logo',
+      action: () => {
+        window.dispatchEvent(new CustomEvent('cmd-open-task', { detail: { taskId: String(t.taskId || t.id) } }))
+      },
     }))
 })
 
-const groups = computed(() => [
-  { title: '常用操作', items: actionItems.value.filter(i => i.label.includes(query.value)) },
-  { title: '视图导航', items: navigationItems.filter(i => i.label.includes(query.value)) },
-  { title: '匹配任务', items: taskItems.value },
-].filter(g => g.items.length > 0))
+const groups = computed(() =>
+  [
+    { title: '常用操作', items: actionItems.value.filter((i) => i.label.includes(query.value)) },
+    { title: '视图导航', items: navigationItems.filter((i) => i.label.includes(query.value)) },
+    { title: '匹配任务', items: taskItems.value },
+  ].filter((g) => g.items.length > 0),
+)
 
 const totalItems = computed(() => groups.value.reduce((acc, g) => acc + g.items.length, 0))
 
@@ -111,20 +180,20 @@ function isSelected(gIdx: number, iIdx: number) {
 }
 
 function moveDown() {
-  selectedIndex.value = (selectedIndex.value + 1) % totalItems.value
+  selectedIndex.value = (selectedIndex.value + 1) % (totalItems.value || 1)
 }
 
 function moveUp() {
-  selectedIndex.value = (selectedIndex.value - 1 + totalItems.value) % totalItems.value
+  selectedIndex.value = (selectedIndex.value - 1 + totalItems.value) % (totalItems.value || 1)
 }
 
-function executeAction() {
+function executeAction(index = selectedIndex.value) {
   let count = 0
   for (const group of groups.value) {
     for (const item of group.items) {
-      if (count === selectedIndex.value) {
+      if (count === index) {
+        close(false)
         item.action()
-        close()
         return
       }
       count++
@@ -132,45 +201,56 @@ function executeAction() {
   }
 }
 
-function close() {
+function close(restoreFocus = true) {
+  const target = previous
+  previous = null
+  // 仅取消关闭（Esc / 点击遮罩 / 关闭按钮 / ⌘K 收起）时还焦到原元素；
+  // 执行命令或导航后关闭不再同步把焦点还给旧按钮，避免闪焦或触发旧按钮点击。
+  if (visible.value && restoreFocus) target?.focus({ preventScroll: true })
   visible.value = false
   query.value = ''
   selectedIndex.value = 0
 }
 
 function handleKeydown(e: KeyboardEvent) {
-  if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+  if (e.isComposing || document.querySelector('.inspector-shell.overlay,.el-overlay:not([style*="display: none"])'))
+    return
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
-    visible.value = !visible.value
+    if (visible.value) close()
+    else open()
     return
   }
-  
-  if (e.key === 'Escape') {
+
+  if (visible.value && e.key === 'Escape') {
+    e.preventDefault()
     close()
     return
   }
 
-  // Instant shortcuts when query is empty
-  if (visible.value && !query.value) {
+  if (visible.value && !query.value && !e.ctrlKey && !e.metaKey && !e.altKey) {
     const key = e.key.toLowerCase()
-    if (key === 'n') {
+    if (key === 'n' && !props.readonly) {
       e.preventDefault()
+      close(false)
       window.dispatchEvent(new CustomEvent('cmd-new-task'))
-      close()
     } else if (key === 't') {
       e.preventDefault()
+      close(false)
       uiStore.toggleTheme()
-      close()
     } else if (key === 'r') {
       e.preventDefault()
-      window.location.reload()
+      close(false)
+      emit('refresh')
     }
   }
 }
 
 watch(visible, (v) => {
   if (v) {
-    nextTick(() => inputRef.value?.focus())
+    nextTick(() => {
+      if (visible.value) inputRef.value?.focus()
+    })
   }
 })
 
@@ -187,8 +267,7 @@ onBeforeUnmount(() => {
 .cmd-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.4);
-  backdrop-filter: blur(4px);
+  background: #0005;
   z-index: 2000;
   display: flex;
   justify-content: center;
@@ -217,7 +296,10 @@ onBeforeUnmount(() => {
   gap: 12px;
 }
 
-.cmd-icon { font-size: 18px; opacity: 0.5; }
+.cmd-icon {
+  font-size: 18px;
+  opacity: 0.5;
+}
 
 .cmd-input {
   flex: 1;
@@ -228,8 +310,14 @@ onBeforeUnmount(() => {
   outline: none;
 }
 
+.cmd-input::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+
 .cmd-esc {
-  font-size: 10px;
+  font-size: 12px;
+  min-height: 30px;
   font-weight: 800;
   color: var(--text-faint);
   background: var(--surface-3);
@@ -243,7 +331,7 @@ onBeforeUnmount(() => {
 }
 
 .cmd-group-title {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-faint);
   padding: 12px 12px 6px;
@@ -266,9 +354,23 @@ onBeforeUnmount(() => {
   color: var(--primary);
 }
 
-.item-icon { font-size: 16px; }
-.item-label { flex: 1; font-size: 14px; font-weight: 500; }
-.item-shortcut { font-size: 11px; opacity: 0.5; }
+.item-icon {
+  font-size: 16px;
+}
+.item-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  flex: 1;
+  font-size: 14px;
+  font-weight: 500;
+}
+.item-shortcut {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.cmd-item.active .item-shortcut {
+  color: var(--primary);
+}
 
 .cmd-no-results {
   padding: 40px;
@@ -282,11 +384,12 @@ onBeforeUnmount(() => {
   padding: 10px 20px;
   border-top: 1px solid var(--border-subtle);
   display: flex;
-  gap: 16px;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .footer-tip {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-faint);
   display: flex;
   align-items: center;
@@ -302,6 +405,15 @@ onBeforeUnmount(() => {
 }
 
 /* Transitions */
-.fade-enter-active, .fade-leave-active { transition: opacity 0.2s, transform 0.2s; }
-.fade-enter-from, .fade-leave-to { opacity: 0; transform: scale(0.98); }
+.fade-enter-active,
+.fade-leave-active {
+  transition:
+    opacity 0.2s,
+    transform 0.2s;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+  transform: scale(0.98);
+}
 </style>

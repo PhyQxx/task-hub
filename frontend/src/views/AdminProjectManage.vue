@@ -1,24 +1,48 @@
 <template>
   <div class="project-manage">
-    <div class="view-header">
-      <div class="header-left">
-        <h1 class="view-title">项目资源管理</h1>
-        <p class="view-subtitle">全站项目生命周期监控与核心指标分析</p>
-      </div>
-      <div class="header-right">
-        <el-button type="primary" size="small" @click="openCreate">+ 新建全站项目</el-button>
-      </div>
+    <Teleport to="#tools">
+      <el-button type="primary" size="small" @click="openCreate">
+        + 新建全站项目
+      </el-button>
+    </Teleport>
+    <div v-if="loadError" class="alert" role="alert">
+      项目加载失败 <button @click="fetchProjects">
+        重试
+      </button>
     </div>
 
     <div class="card table-card">
-      <el-table :data="projects" style="width: 100%" v-loading="loading">
+      <ul v-if="compact" v-loading="loading" class="compact-table">
+        <AdminCompactRow
+          v-for="row in projects"
+          :key="row.projectId"
+          :title="row.name"
+          :badge="row.stats.completion + '%'"
+          @edit="editProject(row)"
+          @remove="handleDelete(row)"
+        >
+          {{ projectStatus(row.status) }} · {{ row.ownerNickname || row.ownerId || '系统' }} · ID {{ row.projectId }}
+          <template #extra>
+            {{ row.description || '暂无描述' }}<br>
+            待处理 {{ row.stats.todo }} · 进行中 {{ row.stats.doing }} · 已完成 {{ row.stats.done }} · 已阻塞 {{ row.stats.blocked }}
+          </template>
+        </AdminCompactRow>
+        <li v-if="!loading && !loadError && !projects.length" class="empty-state" role="status">
+          暂无数据
+        </li>
+      </ul>
+      <el-table v-else v-loading="loading" :data="projects" style="width: 100%" height="100%">
         <el-table-column label="项目名称" min-width="200">
           <template #default="{ row }">
             <div class="project-cell">
-              <span class="p-icon">📁</span>
+              <span class="p-icon"><HubIcon name="folder" /></span>
               <div class="p-info">
-                <div class="p-name">{{ row.name }}</div>
-                <div class="p-desc">{{ row.description || '暂无描述' }}</div>
+                <div class="p-name">
+                  {{ row.name }}
+                </div>
+                <div class="p-desc">
+                  {{ row.description || '暂无描述' }}
+                </div>
               </div>
             </div>
           </template>
@@ -36,7 +60,7 @@
               <span class="stat-tag todo" title="待处理">{{ row.stats?.todo || 0 }}</span>
               <span class="stat-tag doing" title="进行中">{{ row.stats?.doing || 0 }}</span>
               <span class="stat-tag done" title="已完成">{{ row.stats?.done || 0 }}</span>
-              <span class="stat-tag blocked" v-if="row.stats?.blocked" title="已阻塞">{{ row.stats?.blocked }}</span>
+              <span v-if="row.stats?.blocked" class="stat-tag blocked" title="已阻塞">{{ row.stats?.blocked }}</span>
             </div>
           </template>
         </el-table-column>
@@ -45,49 +69,72 @@
             <span class="owner-name">{{ row.ownerNickname || row.ownerId || '系统' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="180" fixed="right">
+        <el-table-column label="操作" width="124" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="editProject(row)">编辑</el-button>
-            <el-button link type="danger" @click="handleDelete(row)">删除</el-button>
+            <el-button link type="primary" @click="editProject(row)">
+              编辑
+            </el-button>
+            <el-button link type="danger" @click="handleDelete(row)">
+              删除
+            </el-button>
           </template>
         </el-table-column>
       </el-table>
     </div>
 
-    <!-- Project Dialog (Create/Edit) -->
-    <el-dialog v-model="showDialog" :title="isEdit ? '编辑项目' : '新建项目'" width="480px">
+    <el-dialog
+      v-model="showDialog"
+      :close-on-click-modal="false"
+      :show-close="!saving"
+      :close-on-press-escape="!saving"
+      :title="isEdit ? '编辑项目' : '新建项目'"
+      width="480px"
+      @opened="dialogFocus?.focus()"
+    >
       <el-form :model="form" label-position="top">
         <el-form-item label="项目名称" required>
-          <el-input v-model="form.name" placeholder="请输入项目名称" />
+          <el-input ref="dialogFocus" v-model="form.name" placeholder="请输入项目名称" />
         </el-form-item>
         <el-form-item label="项目描述">
           <el-input v-model="form.description" type="textarea" :rows="3" placeholder="简述项目目标与背景..." />
         </el-form-item>
-        <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 16px">
+        <div v-if="isEdit">
           <el-form-item label="状态">
             <el-select v-model="form.status" style="width: 100%">
-              <option value="planning">筹备中</option>
-              <option value="active">进行中</option>
-              <option value="completed">已结项</option>
-              <option value="archived">已归档</option>
+              <el-option value="planning" label="筹备中" />
+              <el-option value="active" label="进行中" />
+              <el-option value="completed" label="已结项" />
+              <el-option value="archived" label="已归档" />
             </el-select>
           </el-form-item>
         </div>
       </el-form>
       <template #footer>
-        <el-button @click="showDialog = false">取消</el-button>
-        <el-button type="primary" @click="saveProject" :loading="saving">确认保存</el-button>
+        <el-button :disabled="saving" @click="showDialog = false">
+          取消
+        </el-button>
+        <el-button type="primary" :loading="saving" @click="saveProject">
+          确认保存
+        </el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, reactive } from 'vue'
+import AdminCompactRow from '@/components/AdminCompactRow.vue'
+import { useCompactTable } from '@/composables/useCompactTable'
+import { confirmRemoval } from '@/composables/confirmRemoval'
+import { ref, onMounted, onBeforeUnmount, reactive } from 'vue'
+import { useProjectStore } from '@/stores'
 import { projectApi, taskApi, memberApi } from '@/api'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 
+const compact = useCompactTable()
+const projectStore = useProjectStore()
 const projects = ref<any[]>([])
+const loadError = ref(false)
+const dialogFocus = ref()
 const loading = ref(false)
 const saving = ref(false)
 const showDialog = ref(false)
@@ -97,18 +144,20 @@ const form = reactive({
   id: '',
   name: '',
   description: '',
-  status: 'active'
+  status: 'active',
 })
 
+function projectStatus(status?: string) {
+  const labels: Record<string, string> = { planning: '筹备中', active: '进行中', completed: '已结项', archived: '已归档' }
+  return status ? labels[status.toLowerCase()] || status : '—'
+}
+
 async function fetchProjects() {
+  loadError.value = false
   loading.value = true
   try {
-    const [pRes, tRes, mRes] = await Promise.all([
-      projectApi.list(),
-      taskApi.listAll(),
-      memberApi.list()
-    ])
-    
+    const [pRes, tRes, mRes] = await Promise.all([projectApi.list(), taskApi.listAll(), memberApi.list()])
+
     const allTasks = tRes.data || []
     const allMembers = mRes.data || []
 
@@ -117,8 +166,8 @@ async function fetchProjects() {
       const pTasks = allTasks.filter((t: any) => (t.projectId || t.project_id) === pid)
       const total = pTasks.length
       const done = pTasks.filter((t: any) => t.status === 'DONE').length
-      const owner = allMembers.find(m => m.memberId === p.ownerId)
-      
+      const owner = allMembers.find((m) => m.memberId === p.ownerId)
+
       return {
         ...p,
         projectId: pid,
@@ -129,12 +178,12 @@ async function fetchProjects() {
           todo: pTasks.filter((t: any) => t.status === 'TODO').length,
           doing: pTasks.filter((t: any) => t.status === 'IN_PROGRESS').length,
           blocked: pTasks.filter((t: any) => t.status === 'BLOCKED').length,
-          completion: total ? Math.round((done / total) * 100) : 0
-        }
+          completion: total ? Math.round((done / total) * 100) : 0,
+        },
       }
     })
   } catch {
-    ElMessage.error('获取项目数据失败')
+    loadError.value = true
   } finally {
     loading.value = false
   }
@@ -152,7 +201,7 @@ function editProject(row: any) {
     id: row.projectId,
     name: row.name,
     description: row.description || '',
-    status: row.status || 'active'
+    status: row.status || 'active',
   })
   showDialog.value = true
 }
@@ -162,24 +211,25 @@ async function saveProject() {
     ElMessage.warning('项目名称不能为空')
     return
   }
-  
+
   saving.value = true
   try {
     if (isEdit.value) {
       await projectApi.update(form.id, {
         name: form.name,
         description: form.description,
-        status: form.status as any
+        status: form.status as any,
       })
     } else {
       await projectApi.create({
         name: form.name,
-        description: form.description
+        description: form.description,
       })
     }
     ElMessage.success('保存成功')
     showDialog.value = false
     fetchProjects()
+    projectStore.fetchProjects().catch(() => ElMessage.error('项目导航更新失败'))
   } catch (e: any) {
     ElMessage.error(e.message || '保存失败')
   } finally {
@@ -189,37 +239,76 @@ async function saveProject() {
 
 async function handleDelete(p: any) {
   try {
-    await ElMessageBox.confirm(`确定要删除项目「${p.name}」及其所有关联任务吗？此操作不可逆。`, '风险警告', {
-      type: 'warning',
-      confirmButtonText: '确定删除',
-      confirmButtonClass: 'el-button--danger'
-    })
+    if (!(await confirmRemoval(`确定要删除项目「${p.name}」及其所有关联任务吗？此操作不可逆。`))) return
     await projectApi.delete(p.projectId)
     ElMessage.success('项目已删除')
     fetchProjects()
-  } catch {}
+    projectStore.fetchProjects().catch(() => ElMessage.error('项目导航更新失败'))
+  } catch (e) {
+    if (e instanceof Error) ElMessage.error(e.message || '操作失败')
+  }
 }
 
-onMounted(fetchProjects)
+onMounted(() => {
+  fetchProjects()
+  window.addEventListener('projects-updated', fetchProjects)
+})
+onBeforeUnmount(() => window.removeEventListener('projects-updated', fetchProjects))
 </script>
 
 <style scoped>
-.project-manage { padding: 24px 32px; background: var(--bg); height: 100%; }
-.view-header { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 32px; }
-.view-title { font-size: 24px; font-weight: 800; color: var(--text); letter-spacing: -0.5px; margin-bottom: 4px; }
-.view-subtitle { font-size: 14px; color: var(--text-faint); }
-.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
-.project-cell { display: flex; align-items: flex-start; gap: 12px; }
-.p-icon { font-size: 18px; margin-top: 2px; }
-.p-name { font-size: 14px; font-weight: 700; color: var(--text); }
-.p-desc { font-size: 11px; color: var(--text-faint); margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
-.task-stats { display: flex; gap: 4px; }
-.stat-tag { font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 4px; color: #fff; min-width: 24px; text-align: center; cursor: help; }
-.stat-tag.todo { background: #9ca3af; }
-.stat-tag.doing { background: var(--primary); }
-.stat-tag.done { background: var(--success); }
-.stat-tag.blocked { background: var(--danger); }
-.owner-name { font-size: 12px; color: var(--text-secondary); font-weight: 600; }
-:deep(.el-table) { --el-table-bg-color: transparent; --el-table-tr-bg-color: transparent; --el-table-header-bg-color: var(--surface-2); }
-:deep(.el-table__row:hover > td) { background-color: var(--surface-2) !important; }
+.project-cell {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.p-icon {
+  font-size: 18px;
+  margin-top: 2px;
+}
+.p-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+.p-desc {
+  font-size: 12px;
+  color: var(--text-faint);
+  margin-top: 2px;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.task-stats {
+  display: flex;
+  gap: 4px;
+}
+.stat-tag {
+  font-size: 12px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: var(--bg);
+  min-width: 24px;
+  text-align: center;
+  cursor: help;
+}
+.stat-tag.todo {
+  background: var(--text-secondary);
+}
+.stat-tag.doing {
+  background: var(--primary);
+}
+.stat-tag.done {
+  background: var(--success);
+}
+.stat-tag.blocked {
+  background: var(--danger);
+}
+.owner-name {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
 </style>
