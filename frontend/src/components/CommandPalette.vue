@@ -1,6 +1,6 @@
 <template>
   <Transition name="fade">
-    <div v-if="visible" class="cmd-overlay" @click.self="close">
+    <div v-if="visible" class="cmd-overlay" @click.self="close()">
       <div class="cmd-dialog" role="dialog" aria-label="命令面板" aria-modal="true" @keydown.tab.prevent="cycleFocus">
         <div class="cmd-search-wrap">
           <span class="cmd-icon"><HubIcon name="search" /></span>
@@ -16,9 +16,9 @@
             placeholder="搜索任务、导航或执行操作..."
             @keydown.down.prevent="moveDown"
             @keydown.up.prevent="moveUp"
-            @keydown.enter="!$event.isComposing && executeAction()"
+            @keydown.enter.prevent="!$event.isComposing && executeAction()"
           >
-          <button ref="closeButton" class="cmd-esc" @click="close">
+          <button ref="closeButton" type="button" class="cmd-esc" @click="close()">
             关闭
           </button>
         </div>
@@ -187,13 +187,13 @@ function moveUp() {
   selectedIndex.value = (selectedIndex.value - 1 + totalItems.value) % (totalItems.value || 1)
 }
 
-function executeAction(index=selectedIndex.value) {
+function executeAction(index = selectedIndex.value) {
   let count = 0
   for (const group of groups.value) {
     for (const item of group.items) {
       if (count === index) {
+        close(false)
         item.action()
-        close()
         return
       }
       count++
@@ -201,8 +201,12 @@ function executeAction(index=selectedIndex.value) {
   }
 }
 
-function close() {
-  if (visible.value) previous?.focus({ preventScroll: true })
+function close(restoreFocus = true) {
+  const target = previous
+  previous = null
+  // 仅取消关闭（Esc / 点击遮罩 / 关闭按钮 / ⌘K 收起）时还焦到原元素；
+  // 执行命令或导航后关闭不再同步把焦点还给旧按钮，避免闪焦或触发旧按钮点击。
+  if (visible.value && restoreFocus) target?.focus({ preventScroll: true })
   visible.value = false
   query.value = ''
   selectedIndex.value = 0
@@ -211,7 +215,7 @@ function close() {
 function handleKeydown(e: KeyboardEvent) {
   if (e.isComposing || document.querySelector('.inspector-shell.overlay,.el-overlay:not([style*="display: none"])'))
     return
-  if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
     if (visible.value) close()
     else open()
@@ -224,19 +228,19 @@ function handleKeydown(e: KeyboardEvent) {
     return
   }
 
-  if (visible.value && !query.value && !e.ctrlKey && !e.metaKey) {
+  if (visible.value && !query.value && !e.ctrlKey && !e.metaKey && !e.altKey) {
     const key = e.key.toLowerCase()
     if (key === 'n' && !props.readonly) {
       e.preventDefault()
+      close(false)
       window.dispatchEvent(new CustomEvent('cmd-new-task'))
-      close()
     } else if (key === 't') {
       e.preventDefault()
+      close(false)
       uiStore.toggleTheme()
-      close()
     } else if (key === 'r') {
       e.preventDefault()
-      close()
+      close(false)
       emit('refresh')
     }
   }
@@ -244,7 +248,9 @@ function handleKeydown(e: KeyboardEvent) {
 
 watch(visible, (v) => {
   if (v) {
-    nextTick(() => inputRef.value?.focus())
+    nextTick(() => {
+      if (visible.value) inputRef.value?.focus()
+    })
   }
 })
 
