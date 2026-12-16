@@ -70,6 +70,7 @@
 import { confirmRemoval } from '@/composables/confirmRemoval'
 import { ref, watch, onMounted, computed } from 'vue'
 import { commentApi } from '@/api'
+import { isHandledApiError } from '@/api/sessionGuard'
 import { useMemberStore, useAuthStore } from '@/stores'
 import { ElMessage } from 'element-plus'
 import dayjs from 'dayjs'
@@ -108,7 +109,10 @@ function parseNickname(userIdRaw: string) {
 function isMyComment(userIdRaw: string) {
   const myId = currentUserId.value
   if (!myId || !userIdRaw) return false
-  return String(userIdRaw).includes(String(myId))
+  const raw = String(userIdRaw)
+  if (raw === String(myId)) return true
+  const match = raw.match(/memberId=([^,\]\s]+)/)
+  return Boolean(match && match[1] === String(myId))
 }
 
 function formatTime(t: string) {
@@ -145,7 +149,7 @@ async function submitComment() {
     newComment.value = ''
     await fetchComments()
   } catch (e: any) {
-    ElMessage.error('发表评论失败')
+    if (!isHandledApiError(e)) ElMessage.error(e?.message || '发表评论失败')
   } finally {
     sending.value = false
   }
@@ -157,7 +161,7 @@ async function deleteComment(commentId: string) {
     await commentApi.delete(commentId)
     await fetchComments()
   } catch (e: any) {
-    ElMessage.error('删除失败')
+    if (!isHandledApiError(e)) ElMessage.error(e?.message || '删除失败')
   }
 }
 

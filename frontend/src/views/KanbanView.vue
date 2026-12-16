@@ -72,12 +72,12 @@
               'is-selected': selectedTasks.has(String(task.taskId || task.id)),
               'is-dragging': dragTaskId === String(task.taskId || task.id),
             }"
-            :draggable="!viewer"
-            @contextmenu.prevent="!viewer && showCtxMenu($event, task)"
+            :draggable="canEditTask(task)"
+            @contextmenu.prevent="canEditTask(task) && showCtxMenu($event, task)"
             @dragstart="onDragStart(task, col.key)"
             @dragend="onDragEnd"
           >
-            <label v-if="!viewer" class="card-selection" @click.stop @dragstart.prevent.stop>
+            <label v-if="canEditTask(task)" class="card-selection" @click.stop @dragstart.prevent.stop>
               <input
                 type="checkbox"
                 :aria-label="'批量选择 ' + task.title"
@@ -131,7 +131,7 @@
           指派负责人
         </button>
         <button
-          v-if="authStore.isProjectOwner || !projectStore.currentProjectId"
+          v-if="isAdmin"
           :disabled="batchLoading"
           class="btn btn-ghost text-danger"
           @click="handleBatchDelete"
@@ -162,9 +162,9 @@
         <button v-for="col in statuses" :key="col.key" class="ctx-item" @click="ctxChangeStatus(col.key)">
           {{ col.label }}
         </button>
-        <div class="ctx-sep" />
+        <div v-if="isAdmin" class="ctx-sep" />
         <button
-          v-if="authStore.isProjectOwner || !projectStore.currentProjectId"
+          v-if="isAdmin"
           class="ctx-item text-danger"
           @click="ctxDelete"
         >
@@ -228,6 +228,11 @@
       @opened="titleInput?.focus()"
     >
       <el-form label-position="top" @submit.prevent>
+        <el-form-item label="所属项目" required>
+          <el-select v-model="form.projectId" placeholder="选择项目" style="width: 100%">
+            <el-option v-for="p in editableProjects" :key="p.projectId" :label="p.name" :value="p.projectId" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="任务名称" required>
           <el-input ref="titleInput" v-model="form.title" placeholder="任务标题" />
         </el-form-item>
@@ -263,6 +268,8 @@ import { confirmRemoval } from '@/composables/confirmRemoval'
 import { nextTick, ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useProjectStore, useTaskStore, useMemberStore, useAuthStore } from '@/stores'
 import { taskApi } from '@/api'
+import { isHandledApiError } from '@/api/sessionGuard'
+import { canCreateTaskInScope, canDeleteTask, getEditableProjects } from '@/utils/permissions'
 import type { Task } from '@/types'
 import { ElMessage } from 'element-plus'
 
@@ -273,13 +280,38 @@ import SkeletonBoard from '@/components/SkeletonBoard.vue'
 const projectStore = useProjectStore()
 const taskStore = useTaskStore()
 const memberStore = useMemberStore()
+const authStore = useAuthStore()
 const stats = ref(false),
   creating = ref(false)
-const viewer = computed(() => !!projectStore.currentProjectId && !authStore.canEditProject)
+const isAdmin = computed(() => canDeleteTask(authStore.role))
+const editableProjects = computed(() =>
+  getEditableProjects(
+    projectStore.projects,
+    authStore.role,
+    authStore.projectRoles,
+    projectStore.currentProjectId,
+    authStore.projectRole,
+  ),
+)
+const canCreateTask = computed(() =>
+  canCreateTaskInScope(
+    authStore.role,
+    projectStore.currentProjectId,
+    projectStore.projects,
+    authStore.projectRoles,
+    authStore.projectRole,
+  ),
+)
+const viewer = computed(() => !canCreateTask.value)
+function canEditTask(task: Task) {
+  return authStore.canEditProjectById(
+    task.projectId || (task as any).project_id || projectStore.currentProjectId,
+    projectStore.currentProjectId,
+  )
+}
 function assignee(task: Task) {
   return task.assigneeName || memberStore.members.find((m) => m.memberId === task.assigneeId)?.nickname
 }
-const authStore = useAuthStore()
 
 const dimension = ref<'status' | 'member'>('status')
 
@@ -381,12 +413,19 @@ async function onDrop(toCol: string) {
     updateData.assigneeId = toCol === 'unassigned' ? null : toCol
   }
 
+  const draggedTask = taskStore.tasks.find((t) => String(t.taskId || t.id) === dragTaskId.value)
+  if (draggedTask && !canEditTask(draggedTask)) {
+    dragTaskId.value = null
+    dragFromCol.value = null
+    return
+  }
+
   try {
     await taskApi.update(dragTaskId.value, updateData)
     ElMessage.success('任务已更新')
     await taskStore.fetchTasks(projectStore.currentProjectId)
   } catch (e) {
-    ElMessage.error('更新失败')
+    if (!isHandledApiError(e)) ElMessage.error((e as Error)?.message || '更新失败')
   }
   dragTaskId.value = null
   dragFromCol.value = null
@@ -394,14 +433,36 @@ async function onDrop(toCol: string) {
 
 const titleInput = ref()
 const showEdit = ref(false)
-const form = ref({ title: '', status: 'TODO', assigneeId: '', priority: 'MEDIUM', endDate: '', description: '' })
+const form = ref({
+  projectId: '',
+  title: '',
+  status: 'TODO',
+  assigneeId: '',
+  priority: 'MEDIUM',
+  endDate: '',
+  description: '',
+})
 
 function openTask(task?: Task) {
   if (task) {
     openDetail(String(task.taskId || task.id))
   } else {
-    form.value = { title: '', status: 'TODO', assigneeId: '', priority: 'MEDIUM', endDate: '', description: '' }
-    if (!projectStore.currentProjectId) return ElMessage.warning('请先选择项目')
+    if (!canCreateTask.value) return
+    const defaultProjectId =
+      projectStore.currentProjectId &&
+      authStore.canEditProjectById(projectStore.currentProjectId, projectStore.currentProjectId)
+        ? projectStore.currentProjectId
+        : editableProjects.value[0]?.projectId || ''
+    if (!defaultProjectId) return ElMessage.warning('请先选择项目')
+    form.value = {
+      projectId: defaultProjectId,
+      title: '',
+      status: 'TODO',
+      assigneeId: '',
+      priority: 'MEDIUM',
+      endDate: '',
+      description: '',
+    }
     showEdit.value = true
   }
 }
@@ -411,11 +472,16 @@ async function handleSave() {
     ElMessage.warning('请输入任务名称')
     return
   }
+  const targetProjectId = form.value.projectId || projectStore.currentProjectId
+  if (!targetProjectId) {
+    ElMessage.warning('请选择项目')
+    return
+  }
   try {
     creating.value = true
     const data = {
-      projectId: projectStore.currentProjectId,
       ...form.value,
+      projectId: targetProjectId,
       assigneeId: form.value.assigneeId || undefined,
     }
     const created = await taskApi.create(data)
@@ -434,7 +500,7 @@ async function handleSave() {
       !row && (filterKeyword.value || filterAssignee.value) ? '已创建任务，当前筛选可能隐藏新任务' : '任务已创建',
     )
   } catch (e) {
-    ElMessage.error('保存失败')
+    if (!isHandledApiError(e)) ElMessage.error((e as Error)?.message || '保存失败')
   } finally {
     creating.value = false
   }
@@ -469,21 +535,21 @@ async function ctxChangeStatus(status: string) {
   if (!ctxTask.value) return
   try {
     await taskApi.update(String(ctxTask.value.taskId || ctxTask.value.id), { status })
-  } catch {
-    ElMessage.error('状态更新失败')
+  } catch (e) {
+    if (!isHandledApiError(e)) ElMessage.error((e as Error)?.message || '状态更新失败')
     return
   }
   await taskStore.fetchTasks(projectStore.currentProjectId)
   hideCtx()
 }
 async function ctxDelete() {
-  if (!ctxTask.value) return
+  if (!ctxTask.value || !isAdmin.value) return
   try {
     if (!(await confirmRemoval('确认删除「' + ctxTask.value.title + '」？此操作不可撤销。'))) return
     await taskApi.delete(String(ctxTask.value.taskId || ctxTask.value.id))
     await taskStore.fetchTasks(projectStore.currentProjectId)
   } catch (e) {
-    if (e instanceof Error) ElMessage.error(e.message || '操作失败')
+    if (!isHandledApiError(e) && e instanceof Error) ElMessage.error(e.message || '操作失败')
   }
   hideCtx()
 }
@@ -511,14 +577,15 @@ async function handleBatchUpdate(data: any) {
     showBatchStatus.value = false
     showBatchAssign.value = false
     await taskStore.fetchTasks(projectStore.currentProjectId)
-  } catch {
-    ElMessage.error('部分任务更新失败')
+  } catch (e) {
+    if (!isHandledApiError(e)) ElMessage.error((e as Error)?.message || '部分任务更新失败')
   } finally {
     batchLoading.value = false
   }
 }
 
 async function handleBatchDelete() {
+  if (!isAdmin.value) return
   try {
     if (!(await confirmRemoval(`确认删除选中的 ${selectedTasks.value.size} 个任务？此操作不可撤销。`))) return
     batchLoading.value = true
@@ -528,7 +595,7 @@ async function handleBatchDelete() {
     selectedTasks.value.clear()
     await taskStore.fetchTasks(projectStore.currentProjectId)
   } catch (e) {
-    if (e instanceof Error) ElMessage.error(e.message || '操作失败')
+    if (!isHandledApiError(e) && e instanceof Error) ElMessage.error(e.message || '操作失败')
   } finally {
     batchLoading.value = false
   }

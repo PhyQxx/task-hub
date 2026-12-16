@@ -166,6 +166,7 @@ import { confirmRemoval } from '@/composables/confirmRemoval'
 import { ref, onMounted, onBeforeUnmount, computed, reactive } from 'vue'
 import { useTaskStore, useProjectStore } from '@/stores'
 import { taskApi, projectApi, memberApi } from '@/api'
+import { isHandledApiError } from '@/api/sessionGuard'
 import { ElMessage } from 'element-plus'
 import { openDetail, selected } from '@/composables/useTaskSelection'
 import dayjs from 'dayjs'
@@ -278,7 +279,7 @@ async function handleCreate() {
     fetchTasks()
     taskStore.fetchTasks(projectStore.currentProjectId)
   } catch (e: any) {
-    ElMessage.error(e.message || '发布失败')
+    if (!isHandledApiError(e)) ElMessage.error(e.message || '发布失败')
   } finally {
     creating.value = false
   }
@@ -296,7 +297,7 @@ async function handleDelete(row: any) {
     fetchTasks()
     taskStore.fetchTasks(projectStore.currentProjectId)
   } catch (e) {
-    if (e instanceof Error) ElMessage.error(e.message || '操作失败')
+    if (!isHandledApiError(e) && e instanceof Error) ElMessage.error(e.message || '操作失败')
   }
 }
 

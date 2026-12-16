@@ -75,6 +75,14 @@
       @opened="taskTitle?.focus()"
     >
       <div class="modal-field">
+        <label class="form-label" for="field-所属项目">所属项目</label>
+        <select id="field-所属项目" v-model="taskForm.projectId" class="form-input">
+          <option v-for="p in editableProjects" :key="p.projectId" :value="p.projectId">
+            {{ p.name }}
+          </option>
+        </select>
+      </div>
+      <div class="modal-field">
         <label class="form-label" for="field-任务名称">任务名称</label>
         <input
           id="field-任务名称"
@@ -213,8 +221,18 @@
 import { confirmRemoval } from '@/composables/confirmRemoval'
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { useProjectStore, useMemberStore, useAuthStore, useTaskStore, useGanttStore, useUIStore } from '@/stores'
+import {
+  useProjectStore,
+  useMemberStore,
+  useAuthStore,
+  useTaskStore,
+  useGanttStore,
+  useNotificationStore,
+  useUIStore,
+} from '@/stores'
 import { projectApi, permissionApi } from '@/api'
+import { isHandledApiError } from '@/api/sessionGuard'
+import { canCreateTaskInScope, getEditableProjects } from '@/utils/permissions'
 import { ElMessage } from 'element-plus'
 import { useWebSocket } from '@/composables/useWebSocket'
 import LoginView from '@/views/LoginView.vue'
@@ -232,6 +250,7 @@ const memberStore = useMemberStore()
 const authStore = useAuthStore()
 const taskStore = useTaskStore()
 const ganttStore = useGanttStore()
+const notificationStore = useNotificationStore()
 const uiStore = useUIStore()
 const { connect: wsConnect, disconnect: wsDisconnect } = useWebSocket()
 
@@ -257,9 +276,15 @@ function onTaskUpdated() {
 
 function handleGlobalEvents(e: any) {
   if (e.type === 'cmd-new-task') {
-    if (!projectStore.currentProjectId) return ElMessage.warning('请先选择项目')
-    if (viewer.value) return ElMessage.warning('当前项目为只读')
+    if (!canCreateTask.value) return ElMessage.warning('无权限新建任务')
+    const defaultProjectId =
+      projectStore.currentProjectId &&
+      authStore.canEditProjectById(projectStore.currentProjectId, projectStore.currentProjectId)
+        ? projectStore.currentProjectId
+        : editableProjects.value[0]?.projectId || ''
+    if (!defaultProjectId) return ElMessage.warning('请先选择项目')
     taskForm.value = {
+      projectId: defaultProjectId,
       title: '',
       assigneeId: '',
       priority: 'MEDIUM',
@@ -284,7 +309,26 @@ function handleGlobalEvents(e: any) {
 }
 
 const isAdmin = computed(() => authStore.role === 'admin')
+const editableProjects = computed(() =>
+  getEditableProjects(
+    projectStore.projects,
+    authStore.role,
+    authStore.projectRoles,
+    projectStore.currentProjectId,
+    authStore.projectRole,
+  ),
+)
+const canCreateTask = computed(() =>
+  canCreateTaskInScope(
+    authStore.role,
+    projectStore.currentProjectId,
+    projectStore.projects,
+    authStore.projectRoles,
+    authStore.projectRole,
+  ),
+)
 const taskForm = ref({
+  projectId: '',
   title: '',
   assigneeId: '',
   priority: 'MEDIUM',
@@ -296,20 +340,53 @@ const taskForm = ref({
 
 const projectForm = ref({ name: '', description: '' })
 
+async function fetchAllProjectRoles() {
+  if (!authStore.isLoggedIn) return
+  if (isAdmin.value) {
+    authStore.setProjectRoles({})
+    authStore.setProjectRole(projectStore.currentProjectId ? 'owner' : '')
+    return
+  }
+  const list = projectStore.projects
+  const entries = await Promise.all(
+    list.map(async (p) => {
+      try {
+        const res = await permissionApi.getMyRole(p.projectId)
+        return [p.projectId, res.code === 0 ? res.data || 'none' : 'none'] as const
+      } catch {
+        return [p.projectId, 'none'] as const
+      }
+    }),
+  )
+  if (!authStore.isLoggedIn) return
+  const rolesMap: Record<string, string> = {}
+  for (const [pid, role] of entries) {
+    rolesMap[pid] = role
+  }
+  authStore.setProjectRoles(rolesMap)
+  const currentPid = projectStore.currentProjectId
+  authStore.setProjectRole(currentPid ? rolesMap[currentPid] || 'none' : '')
+}
+
 async function fetchProjectRole(projectId: string) {
   if (!projectId) {
     authStore.setProjectRole('')
     return
   }
-  authStore.setProjectRole('')
+  if (isAdmin.value) {
+    authStore.setProjectRole('owner', projectId)
+    return
+  }
+  const cached = authStore.projectRoles[projectId]
+  authStore.setProjectRole(cached || '')
   try {
     const res = await permissionApi.getMyRole(projectId)
     if (projectStore.currentProjectId === projectId && res.code === 0) {
-      authStore.setProjectRole(res.data || '')
+      authStore.setProjectRole(res.data || 'none', projectId)
     }
   } catch {
     if (projectStore.currentProjectId !== projectId) return
-    authStore.setProjectRole('')
+    authStore.setProjectRole('none', projectId)
   }
 }
 
@@ -328,12 +405,14 @@ function editProject(p: any) {
 }
 
 function openCreateProject() {
+  if (!isAdmin.value) return
   editingProject.value = null
   projectForm.value = { name: '', description: '' }
   showCreateProject.value = true
 }
 
 function openEditProject(p: any) {
+  if (!isAdmin.value) return
   editingProject.value = p
   projectForm.value = { name: p.name || '', description: p.description || '' }
   showCreateProject.value = true
@@ -358,14 +437,14 @@ async function handleUpdateProject() {
     ElMessage.success('项目已更新')
     closeProjectModal()
   } catch (e) {
-    ElMessage.error('更新失败')
+    if (!isHandledApiError(e)) ElMessage.error((e as Error)?.message || '更新失败')
   } finally {
     busy.value = false
   }
 }
 
 async function handleDeleteProject() {
-  if (!editingProject.value) return
+  if (!editingProject.value || !isAdmin.value) return
   if (!(await confirmRemoval(`确认删除项目「${editingProject.value.name}」？`))) return
   busy.value = true
   try {
@@ -374,7 +453,7 @@ async function handleDeleteProject() {
     ElMessage.success('已删除')
     closeProjectModal()
   } catch (e) {
-    ElMessage.error('删除失败')
+    if (!isHandledApiError(e)) ElMessage.error((e as Error)?.message || '删除失败')
   } finally {
     busy.value = false
   }
@@ -387,7 +466,7 @@ async function handleCreateTask() {
   }
   if (taskForm.value.startDate && taskForm.value.endDate && taskForm.value.startDate > taskForm.value.endDate)
     return ElMessage.warning('截止日期不能早于开始日期')
-  const projectId = projectStore.currentProjectId
+  const projectId = taskForm.value.projectId || projectStore.currentProjectId
   if (!projectId) {
     ElMessage.warning('请先选择项目')
     return
@@ -407,6 +486,7 @@ async function handleCreateTask() {
     ElMessage.success('任务创建成功')
     showCreateTask.value = false
     taskForm.value = {
+      projectId: '',
       title: '',
       assigneeId: '',
       priority: 'MEDIUM',
@@ -417,13 +497,14 @@ async function handleCreateTask() {
     }
     onTaskUpdated()
   } catch (e) {
-    ElMessage.error('创建失败')
+    if (!isHandledApiError(e)) ElMessage.error((e as Error)?.message || '创建失败')
   } finally {
     busy.value = false
   }
 }
 
 async function handleCreateProject() {
+  if (!isAdmin.value) return
   if (!projectForm.value.name) {
     ElMessage.warning('请输入项目名称')
     return
@@ -442,7 +523,7 @@ async function handleCreateProject() {
       projectStore.selectProject(created.data?.projectId || projectStore.projects[0].projectId)
     window.dispatchEvent(new Event('projects-updated'))
   } catch (e) {
-    ElMessage.error('创建失败')
+    if (!isHandledApiError(e)) ElMessage.error((e as Error)?.message || '创建失败')
   } finally {
     busy.value = false
   }
@@ -450,7 +531,7 @@ async function handleCreateProject() {
 
 const inspector = ref<InstanceType<typeof TaskDetailDrawer>>()
 const palette = ref<InstanceType<typeof CommandPalette>>()
-const viewer = computed(() => !!projectStore.currentProjectId && !authStore.canEditProject)
+const viewer = computed(() => !canCreateTask.value)
 const busy = ref(false)
 const ready = ref(false)
 const failed = ref(false)
@@ -476,19 +557,56 @@ function setEnd() {
       .add(days - 1, 'day')
       .format('YYYY-MM-DD')
 }
+let initializing = false
 async function initialize() {
+  if (initializing || !authStore.isLoggedIn) return
+  initializing = true
   failed.value = false
   try {
     await Promise.all([projectStore.fetchProjects(), memberStore.fetchMembers()])
+    if (!authStore.isLoggedIn) return
+    await fetchAllProjectRoles()
+    if (!authStore.isLoggedIn) return
     const pid = projectStore.currentProjectId
-    await fetchProjectRole(pid)
     taskStore.fetchTasks(pid)
     ready.value = true
     wsConnect()
   } catch {
-    failed.value = true
+    if (authStore.isLoggedIn) failed.value = true
+  } finally {
+    initializing = false
   }
 }
+function handleProjectsUpdated() {
+  if (ready.value && authStore.isLoggedIn) {
+    void fetchAllProjectRoles()
+  }
+}
+watch(
+  () => authStore.isLoggedIn,
+  async (loggedIn) => {
+    if (!loggedIn) {
+      wsDisconnect()
+      ready.value = false
+      failed.value = false
+      showDrawer.value = false
+      showCreateTask.value = false
+      showCreateProject.value = false
+      selectedTaskId.value = null
+      resetSelection()
+      projectStore.reset()
+      taskStore.reset()
+      ganttStore.reset()
+      memberStore.reset()
+      notificationStore.clearAll()
+      return
+    }
+    const ok = await authStore.fetchMe()
+    if (ok && authStore.isLoggedIn) {
+      await initialize()
+    }
+  },
+)
 watch(
   () => projectStore.currentProjectId,
   (pid) => {
@@ -507,9 +625,12 @@ onMounted(async () => {
   media.addEventListener('change', resize)
   window.addEventListener('cmd-new-task', handleGlobalEvents)
   window.addEventListener('cmd-open-task', handleGlobalEvents)
+  window.addEventListener('projects-updated', handleProjectsUpdated)
   if (!authStore.isLoggedIn) return
-  await authStore.fetchMe()
-  await initialize()
+  const ok = await authStore.fetchMe()
+  if (ok && authStore.isLoggedIn) {
+    await initialize()
+  }
 })
 onBeforeUnmount(() => {
   removeGuard()
@@ -517,5 +638,6 @@ onBeforeUnmount(() => {
   media.removeEventListener('change', resize)
   window.removeEventListener('cmd-new-task', handleGlobalEvents)
   window.removeEventListener('cmd-open-task', handleGlobalEvents)
+  window.removeEventListener('projects-updated', handleProjectsUpdated)
 })
 </script>
