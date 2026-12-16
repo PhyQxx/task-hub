@@ -190,7 +190,7 @@
       <el-form :model="taskForm" label-width="80px">
         <el-form-item label="项目" required>
           <el-select v-model="taskForm.projectId" placeholder="选择项目" style="width: 100%">
-            <el-option v-for="p in projectStore.projects" :key="p.projectId" :label="p.name" :value="p.projectId" />
+            <el-option v-for="p in editableProjects" :key="p.projectId" :label="p.name" :value="p.projectId" />
           </el-select>
         </el-form-item>
         <el-form-item label="任务名称" required>
@@ -232,7 +232,12 @@
       </template>
     </el-dialog>
 
-    <SmartScheduleModal :visible="showSmartSchedule" @close="showSmartSchedule = false" @applied="reload" />
+    <SmartScheduleModal
+      v-if="allowSmartSchedule"
+      :visible="showSmartSchedule"
+      @close="showSmartSchedule = false"
+      @applied="reload"
+    />
   </div>
 </template>
 
@@ -243,6 +248,13 @@ import gantt from 'dhtmlx-gantt'
 import 'dhtmlx-gantt/codebase/dhtmlxgantt.css'
 import { useAuthStore, useGanttStore, useMemberStore, useProjectStore, useTaskStore } from '@/stores'
 import { taskApi } from '@/api'
+import { isHandledApiError } from '@/api/sessionGuard'
+import {
+  canCreateTaskInScope,
+  canManageGanttLinks,
+  canSmartSchedule,
+  getEditableProjects,
+} from '@/utils/permissions'
 import dayjs from 'dayjs'
 import StatsBar from '@/components/StatsBar.vue'
 import SmartScheduleModal from '@/components/SmartScheduleModal.vue'
@@ -255,18 +267,37 @@ const stats = ref(false),
   count = ref(0),
   creating = ref(false)
 const titleInput = ref()
-const viewer = computed(() => !!projectStore.currentProjectId && !authStore.canEditProject)
-const filtering = computed(
-  () => !!(ganttStore.taskFilter || filterStatus.value || filterPriority.value || filterAssignee.value),
-)
-
 const projectStore = useProjectStore()
 const ganttStore = useGanttStore()
 const memberStore = useMemberStore()
 const authStore = useAuthStore()
 
-// 角色判断
-const isAdmin = computed(() => authStore.role === 'admin')
+// 角色与权限判断（与后端 §4 规则表严格一致）
+const isAdmin = computed(() => canSmartSchedule(authStore.role))
+const allowSmartSchedule = isAdmin
+const allowManageLinks = computed(() => canManageGanttLinks(authStore.role))
+const editableProjects = computed(() =>
+  getEditableProjects(
+    projectStore.projects,
+    authStore.role,
+    authStore.projectRoles,
+    projectStore.currentProjectId,
+    authStore.projectRole,
+  ),
+)
+const canCreateTask = computed(() =>
+  canCreateTaskInScope(
+    authStore.role,
+    projectStore.currentProjectId,
+    projectStore.projects,
+    authStore.projectRoles,
+    authStore.projectRole,
+  ),
+)
+const viewer = computed(() => !canCreateTask.value)
+const filtering = computed(
+  () => !!(ganttStore.taskFilter || filterStatus.value || filterPriority.value || filterAssignee.value),
+)
 
 const ganttContainer = ref<HTMLElement>()
 
@@ -328,10 +359,16 @@ const taskForm = ref({
   description: '',
 })
 
-// 新建任务时自动设置负责人为当前用户
+// 新建任务时自动设置负责人为当前用户，项目默认选用当前可编辑项目或第一个可编辑项目
 function openCreateTask() {
+  if (!canCreateTask.value) return
+  const defaultProjectId =
+    projectStore.currentProjectId &&
+    authStore.canEditProjectById(projectStore.currentProjectId, projectStore.currentProjectId)
+      ? projectStore.currentProjectId
+      : editableProjects.value[0]?.projectId || ''
   taskForm.value = {
-    projectId: projectStore.currentProjectId || '',
+    projectId: defaultProjectId,
     title: '',
     assigneeId: authStore.memberId || '',
     startDate: '',
@@ -646,7 +683,7 @@ onMounted(() => {
     dblclick_create: false,
     drag_progress: true,
     drag_move: true,
-    drag_links: true,
+    drag_links: allowManageLinks.value,
     drag_resize: true,
     open_tree_initially: true,
     show_progress: true,
@@ -682,8 +719,13 @@ onMounted(() => {
   listen('onTaskClick', open)
   listen('onTaskDblClick', () => false)
   listen('onBeforeTaskDrag', (id: string) => {
-    dragStart = signature(gantt.getTask(id))
-    return !viewer.value && !gantt.getTask(id).isVirtual
+    const task = gantt.getTask(id)
+    if (!task || task.isVirtual) return false
+    if (!authStore.canEditProjectById(task.projectId || projectStore.currentProjectId, projectStore.currentProjectId)) {
+      return false
+    }
+    dragStart = signature(task)
+    return true
   })
   listen('onAfterTaskDrag', async (id: string) => {
     const t = gantt.getTask(id)
@@ -696,16 +738,36 @@ onMounted(() => {
         progress: Math.round(t.progress * 100),
       })
       ElMessage.success('排期已保存')
-    } catch {
-      ElMessage.error('排期保存失败')
+    } catch (e: any) {
+      if (!isHandledApiError(e)) ElMessage.error(e?.message || '排期保存失败')
     }
     reload()
   })
+  listen('onBeforeLinkAdd', () => allowManageLinks.value)
+  listen('onLinkDblClick', () => allowManageLinks.value)
+  listen('onBeforeLinkDelete', () => allowManageLinks.value)
   listen('onAfterLinkAdd', async (_: string, l: any) => {
+    if (!allowManageLinks.value) {
+      reload()
+      return
+    }
     try {
       await taskApi.dependencies.add(l.target, l.source, ['FS', 'SS', 'FF', 'SF'][Number(l.type)] || 'FS')
-    } catch {
-      ElMessage.error('添加依赖失败')
+    } catch (e: any) {
+      if (!isHandledApiError(e)) ElMessage.error(e?.message || '添加依赖失败')
+      reload()
+    }
+  })
+  listen('onAfterLinkDelete', async (_: string, l: any) => {
+    if (!allowManageLinks.value) {
+      reload()
+      return
+    }
+    if (!l?.target || !l?.source) return
+    try {
+      await taskApi.dependencies.remove(String(l.target), String(l.source))
+    } catch (e: any) {
+      if (!isHandledApiError(e)) ElMessage.error(e?.message || '删除依赖失败')
       reload()
     }
   })
@@ -726,6 +788,11 @@ watch(
 watch(timeScale, applyScale)
 watch(viewer, (v) => {
   gantt.config.readonly = v
+  if (ready) gantt.render()
+})
+watch(allowManageLinks, (v) => {
+  gantt.config.drag_links = v
+  if (ready) gantt.render()
 })
 watch(selected, (id) => {
   ganttContainer.value?.querySelectorAll<HTMLElement>('[data-task]').forEach((el) => {
@@ -796,7 +863,7 @@ async function handleCreateTask() {
     }
     ElMessage.success(!row && filtered ? '已创建任务，当前筛选可能隐藏新任务' : '任务已创建')
   } catch (e: any) {
-    ElMessage.error(e.message || '创建任务失败')
+    if (!isHandledApiError(e)) ElMessage.error(e.message || '创建任务失败')
   } finally {
     creating.value = false
   }

@@ -60,6 +60,7 @@
 import { ref, watch } from 'vue'
 import { useProjectStore, useTaskStore } from '@/stores'
 import { scheduleApi, taskApi } from '@/api'
+import { isHandledApiError } from '@/api/sessionGuard'
 import { ElMessage } from 'element-plus'
 
 const props = defineProps<{ visible: boolean }>()
@@ -118,7 +119,7 @@ async function applyAll() {
     emit('applied')
     emit('close')
   } catch (e: any) {
-    ElMessage.error(e.message || '应用推荐失败')
+    if (!isHandledApiError(e)) ElMessage.error(e.message || '应用推荐失败')
   } finally {
     applying.value = false
   }

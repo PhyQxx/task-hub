@@ -49,7 +49,13 @@ export const useProjectStore = defineStore('project', () => {
     }
   }
 
-  return { projects, currentProjectId, currentProject, fetchProjects, selectProject, deleteProject, updateProject }
+  function reset() {
+    projects.value = []
+    currentProjectId.value = ''
+    initialized = false
+  }
+
+  return { projects, currentProjectId, currentProject, fetchProjects, selectProject, deleteProject, updateProject, reset }
 })
 
 export const useTaskStore = defineStore('task', () => {
@@ -95,6 +101,13 @@ export const useTaskStore = defineStore('task', () => {
   const blockedTasks = computed(() => tasks.value.filter((t) => t.status === 'BLOCKED'))
   const doneTasks = computed(() => tasks.value.filter((t) => t.status === 'DONE'))
 
+  function reset() {
+    latest++
+    tasks.value = []
+    loading.value = false
+    error.value = ''
+  }
+
   return {
     tasks,
     loading,
@@ -107,6 +120,7 @@ export const useTaskStore = defineStore('task', () => {
     createTask,
     updateTask,
     deleteTask,
+    reset,
   }
 })
 
@@ -148,7 +162,15 @@ export const useGanttStore = defineStore('gantt', () => {
     taskFilter.value = f
   }
 
-  return { ganttData, error, loading, taskFilter, fetchGanttData, setTaskFilter }
+  function reset() {
+    latest++
+    ganttData.value = { tasks: [], links: [], milestones: [] }
+    loading.value = false
+    error.value = ''
+    taskFilter.value = ''
+  }
+
+  return { ganttData, error, loading, taskFilter, fetchGanttData, setTaskFilter, reset }
 })
 
 export const useMemberStore = defineStore('member', () => {
@@ -165,7 +187,12 @@ export const useMemberStore = defineStore('member', () => {
     roles.value = res.data || []
   }
 
-  return { members, roles, fetchMembers, fetchRoles }
+  function reset() {
+    members.value = []
+    roles.value = []
+  }
+
+  return { members, roles, fetchMembers, fetchRoles, reset }
 })
 
 export const useWorkLogStore = defineStore('worklog', () => {

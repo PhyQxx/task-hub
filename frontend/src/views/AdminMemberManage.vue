@@ -125,6 +125,7 @@ import { useCompactTable } from '@/composables/useCompactTable'
 import { confirmRemoval } from '@/composables/confirmRemoval'
 import { ref, onMounted, reactive } from 'vue'
 import { memberApi, taskApi } from '@/api'
+import { isHandledApiError } from '@/api/sessionGuard'
 import { useMemberStore, useAuthStore } from '@/stores'
 import { ElMessage } from 'element-plus'
 
@@ -230,7 +231,7 @@ async function saveMember() {
     fetchAll()
     memberStore.fetchMembers().catch(() => ElMessage.error('成员列表更新失败'))
   } catch (e: any) {
-    ElMessage.error(e.message || '保存失败')
+    if (!isHandledApiError(e)) ElMessage.error(e.message || '保存失败')
   } finally {
     saving.value = false
   }
@@ -244,7 +245,7 @@ async function handleDelete(m: any) {
     fetchAll()
     memberStore.fetchMembers().catch(() => ElMessage.error('成员列表更新失败'))
   } catch (e) {
-    if (e instanceof Error) ElMessage.error(e.message || '操作失败')
+    if (!isHandledApiError(e) && e instanceof Error) ElMessage.error(e.message || '操作失败')
   }
 }
 

@@ -38,7 +38,7 @@
               <span :class="['role-badge', 'role-' + (member.role || 'member').toLowerCase()]">
                 {{ roleLabel((member.role || 'member').toUpperCase()) }}
               </span>
-              <span class="member-phone">{{ member.phone || '无手机号' }}</span>
+              <span v-if="member.phone" class="member-phone">{{ member.phone }}</span>
             </div>
           </div>
         </div>

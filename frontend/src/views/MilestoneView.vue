@@ -1,7 +1,7 @@
 <template>
   <div class="milestone-view">
     <Teleport to="#tools">
-      <el-button v-if="!readonly && projectStore.currentProjectId" type="primary" size="small" @click="create">
+      <el-button v-if="canManage && projectStore.currentProjectId" type="primary" size="small" @click="create">
         + 新建里程碑
       </el-button>
     </Teleport>
@@ -19,7 +19,7 @@
             <h3 class="milestone-name">
               {{ m.name }}
             </h3>
-            <div v-if="!readonly" class="milestone-actions">
+            <div v-if="canManage" class="milestone-actions">
               <button class="icon-btn" aria-label="编辑里程碑" @click="openEdit(m)">
                 <HubIcon name="edit" />
               </button>
@@ -54,7 +54,7 @@
           {{ projectStore.currentProjectId ? '暂无里程碑数据' : '选择项目查看里程碑' }}
         </p>
         <el-button
-          v-if="!readonly && projectStore.currentProjectId"
+          v-if="canManage && projectStore.currentProjectId"
           type="primary"
           size="small"
           style="margin-top: 12px"
@@ -126,12 +126,15 @@ import { confirmRemoval } from '@/composables/confirmRemoval'
 import { ref, onMounted, watch, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { milestoneApi } from '@/api'
+import { isHandledApiError } from '@/api/sessionGuard'
+import { canManageMilestone } from '@/utils/permissions'
 import { useProjectStore, useAuthStore } from '@/stores'
 
 const projectStore = useProjectStore()
 const auth = useAuthStore()
-const readonly = computed(() => !!projectStore.currentProjectId && !auth.canEditProject)
+const canManage = computed(() => canManageMilestone(auth.role))
 function create() {
+  if (!canManage.value) return
   editMilestone.value = null
   form.value = { name: '', targetDate: '', color: '#5B8DEF', description: '' }
   showCreate.value = true
@@ -176,6 +179,7 @@ async function loadMilestones() {
 }
 
 function openEdit(m: any) {
+  if (!canManage.value) return
   editMilestone.value = m
   form.value = {
     name: m.name || '',
@@ -187,6 +191,7 @@ function openEdit(m: any) {
 }
 
 async function handleSave() {
+  if (!canManage.value) return
   if (!form.value.name.trim() || !form.value.targetDate) {
     ElMessage.warning('请填写必填项')
     return
@@ -216,20 +221,21 @@ async function handleSave() {
     form.value = { name: '', targetDate: '', color: '#5B8DEF', description: '' }
     await loadMilestones()
   } catch (e: any) {
-    ElMessage.error('保存失败')
+    if (!isHandledApiError(e)) ElMessage.error(e?.message || '保存失败')
   } finally {
     saving.value = false
   }
 }
 
 async function handleDelete(m: any) {
+  if (!canManage.value) return
   if (!(await confirmRemoval(`确认删除里程碑「${m.name}」？`))) return
   try {
     await milestoneApi.delete(m.milestoneId)
     ElMessage.success('已删除')
     await loadMilestones()
   } catch (e: any) {
-    ElMessage.error('删除失败')
+    if (!isHandledApiError(e)) ElMessage.error(e?.message || '删除失败')
   }
 }
 

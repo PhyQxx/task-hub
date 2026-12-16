@@ -76,10 +76,12 @@
 
 <script setup lang="ts">
 import { ref, reactive } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import client from '@/api/client'
 
+const router = useRouter()
 const authStore = useAuthStore()
 const formRef = ref()
 const registerFormRef = ref()
@@ -115,7 +117,7 @@ async function handleLogin() {
     if (res.code === 0) {
       authStore.setUser(res.data)
       ElMessage.success('欢迎回来')
-      window.location.href = '/'
+      await router.replace('/gantt')
     } else {
       ElMessage.error(res.message || '登录失败')
     }
@@ -137,7 +139,7 @@ async function handleRegister() {
       authStore.setUser(res.data)
       ElMessage.success('注册成功')
       showRegister.value = false
-      window.location.href = '/'
+      await router.replace('/gantt')
     } else {
       ElMessage.error(res.message || '注册失败')
     }

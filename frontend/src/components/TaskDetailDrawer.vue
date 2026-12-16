@@ -77,8 +77,13 @@
               <div class="grid-label">
                 项目
               </div>
-              <el-select v-if="manual && auth.role === 'admin'" v-model="form.projectId" aria-label="项目">
-                <el-option v-for="p in projects.projects" :key="p.projectId" :label="p.name" :value="p.projectId" />
+              <el-select
+                v-if="!readonly && movableProjects.length > 1"
+                v-model="form.projectId"
+                aria-label="项目"
+                @change="autoSave"
+              >
+                <el-option v-for="p in movableProjects" :key="p.projectId" :label="p.name" :value="p.projectId" />
               </el-select>
               <span v-else>{{
                 projects.projects.find((p) => p.projectId === form.projectId)?.name || form.projectId
@@ -191,7 +196,7 @@
       </div>
       <footer v-if="task && !readonly && !loading" class="drawer-footer">
         <button
-          v-if="owner && !restricted"
+          v-if="isAdmin"
           :disabled="saving"
           class="icon-btn text-danger"
           title="删除任务"
@@ -219,6 +224,8 @@ import { confirmRemoval } from '@/composables/confirmRemoval'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useAuthStore, useProjectStore, useTaskStore, useMemberStore } from '@/stores'
 import { permissionApi, taskApi } from '@/api'
+import { isHandledApiError } from '@/api/sessionGuard'
+import { canDeleteTask, canEditProjectRole, getEditableProjects } from '@/utils/permissions'
 import { ElMessage } from 'element-plus'
 import { following } from '@/composables/useTaskSelection'
 import TaskComments from './TaskComments.vue'
@@ -228,10 +235,19 @@ const auth = useAuthStore(),
   projects = useProjectStore(),
   tasks = useTaskStore(),
   memberStore = useMemberStore()
-const restricted = computed(() => props.manual && auth.role !== 'admin')
+const isAdmin = computed(() => canDeleteTask(auth.role))
+const restricted = computed(() => props.manual && !isAdmin.value)
+const movableProjects = computed(() =>
+  getEditableProjects(
+    projects.projects,
+    auth.role,
+    auth.projectRoles,
+    projects.currentProjectId,
+    auth.projectRole,
+  ),
+)
 const denied = ref(false)
-const readonly = ref(false),
-  owner = ref(false)
+const readonly = ref(false)
 const comments = ref<InstanceType<typeof TaskComments>>()
 const panel = ref<HTMLElement>(),
   back = ref<HTMLButtonElement>()
@@ -286,17 +302,19 @@ async function loadTask() {
     const role =
       auth.role === 'admin'
         ? 'owner'
-        : t.projectId === projects.currentProjectId && auth.projectRole
-          ? auth.projectRole
-          : (await permissionApi.getMyRole(t.projectId)).data
+        : auth.projectRoles[t.projectId]
+          ? auth.projectRoles[t.projectId]
+          : t.projectId === projects.currentProjectId && auth.projectRole
+            ? auth.projectRole
+            : (await permissionApi.getMyRole(t.projectId)).data
     if (request !== generation) return
-    denied.value = role === 'none'
-    if (denied.value) return
-    readonly.value = role === 'viewer'
-    owner.value = role === 'owner'
+    readonly.value = !canEditProjectRole(auth.role, role)
     populate(t)
-  } catch {
-    if (request === generation) task.value = null
+  } catch (e: any) {
+    if (request === generation) {
+      denied.value = e?.status === 403
+      task.value = null
+    }
   } finally {
     if (request === generation) loading.value = false
   }
@@ -345,28 +363,35 @@ async function save() {
   saveError.value = false
   try {
     const { projectId, ...fields } = form
+    const targetProjectId = projectId && projectId !== task.value?.projectId ? projectId : undefined
     await taskApi.update(props.taskId, {
       ...fields,
-      projectId: props.manual ? projectId : undefined,
+      projectId: targetProjectId,
       assigneeId: form.assigneeId || undefined,
       startDate: form.startDate || undefined,
       endDate: form.endDate || undefined,
     })
+    if (targetProjectId && task.value) {
+      task.value.projectId = targetProjectId
+    }
     saved.value = snapshot
     emit('updated')
     if (props.manual && !dirty.value) {
       ElMessage.success('任务已保存')
       if (!comments.value?.hasDraft) emit('update:visible', false)
     }
-  } catch {
+  } catch (e: any) {
     saveError.value = true
+    if (!isHandledApiError(e) && e?.message) {
+      ElMessage.error(e.message)
+    }
   } finally {
     saving.value = false
   }
   if (!saveError.value && dirty.value) autoSave()
 }
 async function handleDelete() {
-  if (saving.value || !props.taskId) return
+  if (!isAdmin.value || saving.value || !props.taskId) return
   try {
     if (!(await confirmRemoval('确定删除「' + task.value.title + '」？此操作不可撤销。', '删除任务'))) return
     saving.value = true
@@ -375,7 +400,7 @@ async function handleDelete() {
     emit('deleted')
     emit('update:visible', false)
   } catch (e) {
-    if (e instanceof Error) ElMessage.error('删除失败')
+    if (!isHandledApiError(e) && e instanceof Error) ElMessage.error(e.message || '删除失败')
   } finally {
     saving.value = false
   }

@@ -128,6 +128,7 @@ import { confirmRemoval } from '@/composables/confirmRemoval'
 import { ref, onMounted, onBeforeUnmount, reactive } from 'vue'
 import { useProjectStore } from '@/stores'
 import { projectApi, taskApi, memberApi } from '@/api'
+import { isHandledApiError } from '@/api/sessionGuard'
 import { ElMessage } from 'element-plus'
 
 const compact = useCompactTable()
@@ -231,7 +232,7 @@ async function saveProject() {
     fetchProjects()
     projectStore.fetchProjects().catch(() => ElMessage.error('项目导航更新失败'))
   } catch (e: any) {
-    ElMessage.error(e.message || '保存失败')
+    if (!isHandledApiError(e)) ElMessage.error(e.message || '保存失败')
   } finally {
     saving.value = false
   }
@@ -245,7 +246,7 @@ async function handleDelete(p: any) {
     fetchProjects()
     projectStore.fetchProjects().catch(() => ElMessage.error('项目导航更新失败'))
   } catch (e) {
-    if (e instanceof Error) ElMessage.error(e.message || '操作失败')
+    if (!isHandledApiError(e) && e instanceof Error) ElMessage.error(e.message || '操作失败')
   }
 }
 
