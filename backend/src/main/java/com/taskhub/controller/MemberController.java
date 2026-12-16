@@ -55,10 +55,10 @@ public class MemberController {
     }
 
     @PutMapping("/{memberId}")
-    public ApiResponse<Void> update(@PathVariable String memberId, @RequestBody Member member) {
+    public ApiResponse<MemberVO> update(@PathVariable String memberId, @RequestBody Member member) {
         member.setMemberId(memberId);
-        memberService.update(member);
-        return ApiResponse.success(null);
+        Member updated = memberService.update(member);
+        return ApiResponse.success(MemberVO.from(updated, true));
     }
 
     @DeleteMapping("/{memberId}")

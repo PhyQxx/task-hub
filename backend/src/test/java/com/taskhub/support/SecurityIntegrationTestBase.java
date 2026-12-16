@@ -28,9 +28,15 @@ public abstract class SecurityIntegrationTestBase {
 
     public static final String ADMIN_PHONE = "13800000001";
     public static final String USER_PHONE = "13800000002";
+    public static final String OWNER_PHONE = "13800000003";
+    public static final String OUTSIDER_PHONE = "13800000005";
+    public static final String DISABLED_PHONE = "13800000007";
     public static final String TEST_PASSWORD = "Test1234!";
     public static final String ADMIN_MEMBER_ID = "t-admin-001";
     public static final String USER_MEMBER_ID = "t-user-002";
+    public static final String OWNER_MEMBER_ID = "t-owner-003";
+    public static final String OUTSIDER_MEMBER_ID = "t-outsider-005";
+    public static final String DISABLED_MEMBER_ID = "t-disabled-007";
     public static final String PROJECT_ID = "PRJ-T0001";
     public static final String TASK_ID = "TT-T0001";
 
@@ -69,6 +75,39 @@ public abstract class SecurityIntegrationTestBase {
             user.setWeeklyCapacity(40f);
             memberMapper.insert(user);
         }
+        if (memberMapper.findByPhone(OWNER_PHONE) == null) {
+            Member owner = new Member();
+            owner.setMemberId(OWNER_MEMBER_ID);
+            owner.setPhone(OWNER_PHONE);
+            owner.setPassword(passwordEncoder.encode(TEST_PASSWORD));
+            owner.setNickname("测试项目负责人");
+            owner.setRole("user");
+            owner.setIsActive(1);
+            owner.setWeeklyCapacity(40f);
+            memberMapper.insert(owner);
+        }
+        if (memberMapper.findByPhone(OUTSIDER_PHONE) == null) {
+            Member outsider = new Member();
+            outsider.setMemberId(OUTSIDER_MEMBER_ID);
+            outsider.setPhone(OUTSIDER_PHONE);
+            outsider.setPassword(passwordEncoder.encode(TEST_PASSWORD));
+            outsider.setNickname("非项目成员");
+            outsider.setRole("user");
+            outsider.setIsActive(1);
+            outsider.setWeeklyCapacity(40f);
+            memberMapper.insert(outsider);
+        }
+        if (memberMapper.findByPhone(DISABLED_PHONE) == null) {
+            Member disabled = new Member();
+            disabled.setMemberId(DISABLED_MEMBER_ID);
+            disabled.setPhone(DISABLED_PHONE);
+            disabled.setPassword(passwordEncoder.encode(TEST_PASSWORD));
+            disabled.setNickname("停用测试成员");
+            disabled.setRole("user");
+            disabled.setIsActive(0);
+            disabled.setWeeklyCapacity(40f);
+            memberMapper.insert(disabled);
+        }
         if (projectMapper.selectCount(new QueryWrapper<Project>().eq("project_id", PROJECT_ID)) == 0) {
             Project project = new Project();
             project.setProjectId(PROJECT_ID);
@@ -77,11 +116,20 @@ public abstract class SecurityIntegrationTestBase {
             project.setStatus("active");
             projectMapper.insert(project);
         }
-        if (projectMemberMapper.selectCount(new QueryWrapper<ProjectMember>().eq("project_id", PROJECT_ID)) == 0) {
+        if (projectMemberMapper.selectCount(new QueryWrapper<ProjectMember>()
+                .eq("project_id", PROJECT_ID).eq("member_id", USER_MEMBER_ID)) == 0) {
             ProjectMember pm = new ProjectMember();
             pm.setProjectId(PROJECT_ID);
             pm.setMemberId(USER_MEMBER_ID);
             pm.setRole("member");
+            projectMemberMapper.insert(pm);
+        }
+        if (projectMemberMapper.selectCount(new QueryWrapper<ProjectMember>()
+                .eq("project_id", PROJECT_ID).eq("member_id", OWNER_MEMBER_ID)) == 0) {
+            ProjectMember pm = new ProjectMember();
+            pm.setProjectId(PROJECT_ID);
+            pm.setMemberId(OWNER_MEMBER_ID);
+            pm.setRole("owner");
             projectMemberMapper.insert(pm);
         }
         if (taskMapper.selectCount(new QueryWrapper<Task>().eq("task_id", TASK_ID)) == 0) {

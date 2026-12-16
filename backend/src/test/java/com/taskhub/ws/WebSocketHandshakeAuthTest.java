@@ -62,6 +62,8 @@ class WebSocketHandshakeAuthTest extends SecurityIntegrationTestBase {
     private ObjectMapper objectMapper;
     @Autowired
     private StompConnectAuthInterceptor stompConnectAuthInterceptor;
+    @Autowired
+    private com.taskhub.util.JwtUtils jwtUtils;
 
     private String validToken;
 
@@ -92,6 +94,14 @@ class WebSocketHandshakeAuthTest extends SecurityIntegrationTestBase {
     @DisplayName("SockJS 握手 /ws/info：无效 token → 401")
     void sockjs_info_with_invalid_token_rejected() {
         var response = restTemplate.getForEntity("/ws/info?token=not-a-jwt", String.class);
+        assertThat(response.getStatusCode().value()).isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("SockJS 握手 /ws/info：已停用成员（is_active=0）的既有 token → 401")
+    void sockjs_info_with_disabled_member_token_rejected() {
+        String disabledToken = jwtUtils.generateToken(DISABLED_MEMBER_ID, "停用测试成员", "user");
+        var response = restTemplate.getForEntity("/ws/info?token=" + disabledToken, String.class);
         assertThat(response.getStatusCode().value()).isEqualTo(401);
     }
 

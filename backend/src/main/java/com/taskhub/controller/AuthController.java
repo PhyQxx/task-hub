@@ -46,6 +46,11 @@ public class AuthController {
             return ResponseEntity.ok(Map.of("code", 1, "message", "密码错误"));
         }
 
+        // 停用账号禁止登录，不签发 Token
+        if (Integer.valueOf(0).equals(member.getIsActive())) {
+            return ResponseEntity.ok(Map.of("code", 1, "message", "账号已被停用，请联系管理员"));
+        }
+
         String token = jwtUtils.generateToken(member.getMemberId(), member.getNickname(), member.getRole());
 
         return ResponseEntity.ok(Map.of(

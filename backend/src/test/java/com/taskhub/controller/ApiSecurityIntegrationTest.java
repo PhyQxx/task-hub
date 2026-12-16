@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.taskhub.entity.Member;
 import com.taskhub.support.SecurityIntegrationTestBase;
+import com.taskhub.util.TaskIdGenerator;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,11 +12,16 @@ import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicInteger;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -44,15 +50,24 @@ class ApiSecurityIntegrationTest extends SecurityIntegrationTestBase {
     private MockMvc mockMvc;
     @Autowired
     private ObjectMapper objectMapper;
+    @MockBean
+    private TaskIdGenerator taskIdGenerator;
 
     private String adminToken;
     private String userToken;
+    private String ownerToken;
+    private String outsiderToken;
+    private final AtomicInteger idSeq = new AtomicInteger(100);
 
     @BeforeAll
     void setUpAccounts() throws Exception {
         seedBaseData();
+        when(taskIdGenerator.nextTaskId()).thenAnswer(inv -> "TT-TEST-" + idSeq.incrementAndGet());
+        when(taskIdGenerator.nextWorkLogId()).thenAnswer(inv -> "WL-TEST-" + idSeq.incrementAndGet());
         adminToken = loginAndGetToken(ADMIN_PHONE, TEST_PASSWORD);
         userToken = loginAndGetToken(USER_PHONE, TEST_PASSWORD);
+        ownerToken = loginAndGetToken(OWNER_PHONE, TEST_PASSWORD);
+        outsiderToken = loginAndGetToken(OUTSIDER_PHONE, TEST_PASSWORD);
     }
 
     // ====== 第 4 项：未登录返回 401 ======
@@ -165,11 +180,173 @@ class ApiSecurityIntegrationTest extends SecurityIntegrationTestBase {
     }
 
     @Test
-    @DisplayName("管理员仍可编辑成员（现有管理功能不回归）")
+    @DisplayName("管理员仍可编辑成员，响应为脱敏 MemberVO（不含 password）且支持同号自更新与角色归一化")
     void admin_can_still_manage() throws Exception {
-        mockMvc.perform(put("/api/members/{id}", USER_MEMBER_ID).header("Authorization", bearer(adminToken))
+        MvcResult result = mockMvc.perform(put("/api/members/{id}", USER_MEMBER_ID).header("Authorization", bearer(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"nickname\":\"测试成员\",\"role\":\"user\"}"))
+                        .content("{\"nickname\":\"测试成员\",\"role\":\"USER\",\"phone\":\"" + USER_PHONE + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String raw = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(raw).doesNotContain("\"password\"");
+        JsonNode data = objectMapper.readTree(raw).path("data");
+        assertThat(data.path("memberId").asText()).isEqualTo(USER_MEMBER_ID);
+        assertThat(data.path("role").asText()).isEqualTo("user");
+        assertThat(data.path("phone").asText()).isEqualTo(USER_PHONE);
+        assertThat(data.has("password")).isFalse();
+    }
+
+    @Test
+    @DisplayName("PUT /api/members/{id} 参数校验：非法角色/空白角色/手机号与其他成员冲突/空白手机号 → 400")
+    void member_update_validation() throws Exception {
+        putMemberExpect400(adminToken, USER_MEMBER_ID, "{\"role\":\"superadmin\"}");
+        putMemberExpect400(adminToken, USER_MEMBER_ID, "{\"role\":\"   \"}");
+        putMemberExpect400(adminToken, USER_MEMBER_ID, "{\"phone\":\"" + ADMIN_PHONE + "\"}");
+        putMemberExpect400(adminToken, USER_MEMBER_ID, "{\"phone\":\"   \"}");
+    }
+
+    // ====== 追加项 1：消除 X-User-Id 请求头伪造越权 ======
+
+    @Test
+    @DisplayName("非项目成员伪造 X-User-Id 为项目 owner/admin 仍被拒绝编辑项目与新建/编辑任务")
+    void forged_x_user_id_header_cannot_bypass_project_permissions() throws Exception {
+        // 伪造 X-User-Id 为项目 owner 编辑项目 → 业务 403
+        MvcResult projUpdate = mockMvc.perform(put("/api/projects/{p}", PROJECT_ID)
+                        .header("Authorization", bearer(outsiderToken))
+                        .header("X-User-Id", OWNER_MEMBER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"description\":\"伪造头篡改\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(readCode(projUpdate)).isEqualTo(403);
+
+        // 伪造 X-User-Id 为项目 owner 新建任务 → 业务 403
+        MvcResult taskCreate = mockMvc.perform(post("/api/tasks")
+                        .header("Authorization", bearer(outsiderToken))
+                        .header("X-User-Id", OWNER_MEMBER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"projectId\":\"" + PROJECT_ID + "\",\"title\":\"伪造头建任务\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(readCode(taskCreate)).isEqualTo(403);
+
+        // 伪造 X-User-Id 为项目 owner 编辑任务 → 业务 403
+        MvcResult taskUpdate = mockMvc.perform(put("/api/tasks/{id}", TASK_ID)
+                        .header("Authorization", bearer(outsiderToken))
+                        .header("X-User-Id", OWNER_MEMBER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"伪造头改任务\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(readCode(taskUpdate)).isEqualTo(403);
+
+        // 伪造 X-User-Id 查询 my-role 仍返回真实用户的 none
+        MvcResult myRole = mockMvc.perform(get("/api/projects/{p}/my-role", PROJECT_ID)
+                        .header("Authorization", bearer(outsiderToken))
+                        .header("X-User-Id", OWNER_MEMBER_ID))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(readData(myRole).asText()).isEqualTo("none");
+
+        // 工作日志伪造 body.userId 为他人 → 后端强制写入 JWT 当前用户
+        MvcResult workLog = mockMvc.perform(post("/api/work-logs")
+                        .header("Authorization", bearer(outsiderToken))
+                        .header("X-User-Id", ADMIN_MEMBER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\":\"" + ADMIN_MEMBER_ID + "\",\"logDate\":\"2026-12-16\",\"todayDone\":\"防伪造校验\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(readCode(workLog)).isZero();
+        assertThat(readData(workLog).path("userId").asText()).isEqualTo(OUTSIDER_MEMBER_ID);
+    }
+
+    @Test
+    @DisplayName("合法项目 owner 无需依赖 X-User-Id 即可正常查看角色、编辑项目与新建/编辑任务")
+    void legitimate_project_owner_works_via_jwt_principal() throws Exception {
+        MvcResult myRole = mockMvc.perform(get("/api/projects/{p}/my-role", PROJECT_ID)
+                        .header("Authorization", bearer(ownerToken)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(readData(myRole).asText()).isEqualTo("owner");
+
+        MvcResult projUpdate = mockMvc.perform(put("/api/projects/{p}", PROJECT_ID)
+                        .header("Authorization", bearer(ownerToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"description\":\"owner正常更新\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(readCode(projUpdate)).isZero();
+
+        MvcResult taskCreate = mockMvc.perform(post("/api/tasks")
+                        .header("Authorization", bearer(ownerToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"projectId\":\"" + PROJECT_ID + "\",\"title\":\"owner正常新建任务\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(readCode(taskCreate)).isZero();
+        assertThat(readData(taskCreate).path("createdBy").asText()).isEqualTo(OWNER_MEMBER_ID);
+
+        MvcResult taskUpdate = mockMvc.perform(put("/api/tasks/{id}", TASK_ID)
+                        .header("Authorization", bearer(ownerToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"progress\":50}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(readCode(taskUpdate)).isZero();
+    }
+
+    // ====== 追加项 2：停用账号拦截（is_active = 0） ======
+
+    @Test
+    @DisplayName("停用账号（is_active=0）禁止登录，已签发的旧 Token 访问受保护接口返回 401")
+    void disabled_member_cannot_login_and_existing_token_rejected_with_401() throws Exception {
+        // 1. 种子停用账号直接登录 → 拒绝且不签发 token
+        MvcResult disabledLogin = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"" + DISABLED_PHONE + "\",\"password\":\"" + TEST_PASSWORD + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode loginJson = objectMapper.readTree(disabledLogin.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(loginJson.path("code").asInt()).isEqualTo(1);
+        assertThat(loginJson.path("message").asText()).contains("停用");
+        assertThat(loginJson.path("data").path("token").asText()).isEmpty();
+
+        // 2. 新建一个启用成员并登录拿 Token，随后停用该成员 → 旧 Token 立即 401，再次登录也被拒
+        String tempPhone = "13800000095";
+        MvcResult created = mockMvc.perform(post("/api/members").header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"待停用成员\",\"phone\":\"" + tempPhone + "\",\"password\":\"Temp1234!\",\"role\":\"user\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String tempMemberId = readData(created).path("memberId").asText();
+        String tempToken = loginAndGetToken(tempPhone, "Temp1234!");
+
+        // 停用前旧 Token 可正常访问
+        mockMvc.perform(get("/api/projects").header("Authorization", bearer(tempToken)))
+                .andExpect(status().isOk());
+
+        // 管理员将其停用（isActive = 0）
+        mockMvc.perform(put("/api/members/{id}", tempMemberId).header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isActive\":0}"))
+                .andExpect(status().isOk());
+
+        // 停用后旧 Token 访问受保护接口返回 401
+        mockMvc.perform(get("/api/projects").header("Authorization", bearer(tempToken)))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/members").header("Authorization", bearer(tempToken)))
+                .andExpect(status().isUnauthorized());
+        // /api/auth/me 视为未登录
+        MvcResult meRes = mockMvc.perform(get("/api/auth/me").header("Authorization", bearer(tempToken)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(readCode(meRes)).isEqualTo(1);
+
+        // 停用后再次登录被拒
+        loginExpectCode(tempPhone, "Temp1234!", 1);
+
+        // 清理临时成员
+        mockMvc.perform(delete("/api/members/{id}", tempMemberId).header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk());
     }
 
@@ -309,8 +486,21 @@ class ApiSecurityIntegrationTest extends SecurityIntegrationTestBase {
         return expectedCode == 0 ? body.path("data").path("memberId").asText() : null;
     }
 
+    private int readCode(MvcResult result) throws Exception {
+        return objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8)).path("code").asInt();
+    }
+
     private JsonNode readData(MvcResult result) throws Exception {
-        return objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
+        return objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8)).path("data");
+    }
+
+    private void putMemberExpect400(String token, String memberId, String body) throws Exception {
+        MvcResult result = mockMvc.perform(put("/api/members/{id}", memberId).header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest()).andReturn();
+        JsonNode json = objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(json.path("code").asInt()).isEqualTo(400);
     }
 
     private void postMemberExpect400(String token, String body) throws Exception {

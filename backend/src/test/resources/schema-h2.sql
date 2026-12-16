@@ -89,3 +89,12 @@ CREATE TABLE IF NOT EXISTS task_work_logs (
     updated_at     TIMESTAMP    NULL,
     CONSTRAINT uk_task_work_logs_task_date UNIQUE (task_id, log_date)
 );
+
+CREATE TABLE IF NOT EXISTS task_history (
+    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
+    task_id    VARCHAR(64)   NULL,
+    operator   VARCHAR(64)   NULL,
+    action     VARCHAR(64)   NULL,
+    detail     VARCHAR(2048) NULL,
+    created_at TIMESTAMP     NULL
+);

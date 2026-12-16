@@ -73,6 +73,12 @@ public class MemberService {
     /** 角色统一小写；空白返回默认 user；非法返回 null */
     private String normalizeRole(String role) {
         if (!StringUtils.hasText(role)) return "user";
+        return normalizeRoleStrict(role);
+    }
+
+    /** 严格角色校验（不给默认值）：仅允许 admin / user（忽略大小写） */
+    private String normalizeRoleStrict(String role) {
+        if (!StringUtils.hasText(role)) return null;
         String normalized = role.trim().toLowerCase();
         return ALLOWED_ROLES.contains(normalized) ? normalized : null;
     }
@@ -87,16 +93,39 @@ public class MemberService {
         return "用户" + phone.substring(Math.max(0, phone.length() - 4));
     }
 
-    public void update(Member member) {
+    /**
+     * 更新成员：与新增成员保持一致的角色白名单校验与手机号唯一性校验（排除自身）。
+     * 不修改密码；成员不存在返回 null。
+     */
+    public Member update(Member member) {
         Member existing = memberMapper.selectOne(new QueryWrapper<Member>().eq("member_id", member.getMemberId()));
-        if (existing != null) {
-            if (member.getNickname() != null) existing.setNickname(member.getNickname());
-            if (member.getRole() != null) existing.setRole(member.getRole());
-            if (member.getPhone() != null) existing.setPhone(member.getPhone());
-            if (member.getEmail() != null) existing.setEmail(member.getEmail());
-            if (member.getWeeklyCapacity() != null) existing.setWeeklyCapacity(member.getWeeklyCapacity());
-            memberMapper.updateById(existing);
+        if (existing == null) {
+            return null;
         }
+        if (member.getRole() != null) {
+            String normalizedRole = normalizeRoleStrict(member.getRole());
+            if (normalizedRole == null) {
+                throw new IllegalArgumentException("角色不合法，仅支持 admin / user");
+            }
+            existing.setRole(normalizedRole);
+        }
+        if (member.getPhone() != null) {
+            String phone = member.getPhone().trim();
+            if (!StringUtils.hasText(phone)) {
+                throw new IllegalArgumentException("手机号不能为空");
+            }
+            Member byPhone = memberMapper.findByPhone(phone);
+            if (byPhone != null && !existing.getMemberId().equals(byPhone.getMemberId())) {
+                throw new IllegalArgumentException("手机号已被使用");
+            }
+            existing.setPhone(phone);
+        }
+        if (member.getNickname() != null) existing.setNickname(member.getNickname());
+        if (member.getEmail() != null) existing.setEmail(member.getEmail());
+        if (member.getWeeklyCapacity() != null) existing.setWeeklyCapacity(member.getWeeklyCapacity());
+        if (member.getIsActive() != null) existing.setIsActive(member.getIsActive());
+        memberMapper.updateById(existing);
+        return existing;
     }
 
     public void delete(String memberId) {

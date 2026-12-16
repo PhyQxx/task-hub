@@ -1,5 +1,6 @@
 package com.taskhub.config;
 
+import com.taskhub.entity.Member;
 import com.taskhub.mapper.MemberMapper;
 import com.taskhub.util.JwtUtils;
 import jakarta.servlet.FilterChain;
@@ -36,8 +37,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (StringUtils.hasText(token) && jwtUtils.validateToken(token)) {
             String memberId = jwtUtils.getMemberIdFromToken(token);
 
-            // 校验用户是否仍存在
-            if (memberMapper.findByMemberId(memberId) == null) {
+            // 校验用户是否仍存在且处于启用状态（已删除或已停用均拒绝认证 → 401）
+            Member member = memberMapper.findByMemberId(memberId);
+            if (member == null || Integer.valueOf(0).equals(member.getIsActive())) {
                 filterChain.doFilter(request, response);
                 return;
             }
