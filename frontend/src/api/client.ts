@@ -1,6 +1,5 @@
 import axios from 'axios'
 import type { AxiosInstance, InternalAxiosRequestConfig, AxiosResponse, AxiosRequestConfig } from 'axios'
-import type { ApiResponse } from '@/types'
 
 const baseURL = (import.meta as any).env?.VITE_API_BASE_URL || '/api'
 
@@ -25,7 +24,13 @@ rawClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 
 // 响应拦截器：解包 ApiResponse
 rawClient.interceptors.response.use(
-  (res: AxiosResponse) => res.data as any,
+  (res: AxiosResponse) => {
+    // 服务端也会用 HTTP 200 返回权限或校验错误，保留表单供重试
+    if (res.data?.code && !res.config.url?.startsWith('/auth/')) {
+      return Promise.reject(new Error(res.data.message || '操作失败'))
+    }
+    return res.data as any
+  },
   (err: any) => {
     if (err.response?.status === 401) {
       localStorage.removeItem('token')

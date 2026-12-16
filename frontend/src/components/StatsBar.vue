@@ -12,7 +12,7 @@
         </div>
       </div>
       
-      <div class="stat-sep"></div>
+      <div class="stat-sep" />
 
       <div class="stat-group">
         <div class="stat-item">
@@ -29,7 +29,7 @@
         </div>
       </div>
 
-      <div class="stat-sep"></div>
+      <div class="stat-sep" />
 
       <div class="stat-group">
         <div class="stat-item">
@@ -87,6 +87,7 @@ const weeklyDue = computed(() => {
   background: var(--surface-1);
   border-bottom: 1px solid var(--border);
   padding: 8px 16px;
+  flex:none;
   overflow: hidden;
 }
 
@@ -118,7 +119,7 @@ const weeklyDue = computed(() => {
 }
 
 .stat-label {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--text-faint);
   text-transform: uppercase;

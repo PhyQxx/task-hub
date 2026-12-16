@@ -1,15 +1,14 @@
 <template>
   <div class="task-comments">
-    <!-- Header with count -->
     <div class="comments-header">
       <span class="count-badge">{{ comments.length }}</span>
       <span class="header-text">条评论</span>
     </div>
 
-    <!-- Input Area -->
-    <div class="comment-input-area">
+    <div v-if="!readonly" class="comment-input-area">
       <el-input
         v-model="newComment"
+        :disabled="sending"
         type="textarea"
         :rows="3"
         placeholder="写下你的评论..."
@@ -18,26 +17,24 @@
       />
       <div class="input-actions">
         <span class="char-count">{{ newComment.length }} / 500</span>
-        <el-button 
-          type="primary" 
-          size="small" 
-          :disabled="!newComment.trim()" 
-          :loading="sending" 
-          @click="submitComment"
+        <el-button
+          type="primary"
+          size="small"
+          :disabled="!newComment.trim()"
+          :loading="sending"
           class="send-btn"
+          @click="submitComment"
         >
           发送评论
         </el-button>
       </div>
     </div>
 
-    <!-- List Area -->
     <div v-loading="loading" class="comments-container">
       <div v-if="!comments.length" class="empty-placeholder">
-        <span class="icon">💬</span>
         <p>暂无讨论，发表第一条见解吧</p>
       </div>
-      
+
       <div v-for="c in comments" :key="c.commentId || c.id" class="comment-card">
         <div class="comment-sidebar">
           <div class="avatar-mini" :style="{ background: getAvatarColor(parseNickname(c.userId)) }">
@@ -49,18 +46,20 @@
             <span class="user-name">{{ parseNickname(c.userId) }}</span>
             <span class="dot">·</span>
             <span class="time-stamp">{{ formatTime(c.createdAt) }}</span>
-            <div class="spacer"></div>
-            <el-button 
-              v-if="isMyComment(c.userId)" 
-              link 
-              size="small" 
-              class="delete-btn" 
+            <div class="spacer" />
+            <el-button
+              v-if="!readonly && isMyComment(c.userId)"
+              link
+              size="small"
+              class="delete-btn"
               @click="deleteComment(c.commentId || c.id)"
             >
               删除
             </el-button>
           </div>
-          <div class="comment-text">{{ c.content }}</div>
+          <div class="comment-text">
+            {{ c.content }}
+          </div>
         </div>
       </div>
     </div>
@@ -68,13 +67,14 @@
 </template>
 
 <script setup lang="ts">
+import { confirmRemoval } from '@/composables/confirmRemoval'
 import { ref, watch, onMounted, computed } from 'vue'
 import { commentApi } from '@/api'
 import { useMemberStore, useAuthStore } from '@/stores'
 import { ElMessage } from 'element-plus'
 import dayjs from 'dayjs'
 
-const props = defineProps<{ taskId: string }>()
+const props = defineProps<{ taskId: string; readonly?: boolean }>()
 
 const memberStore = useMemberStore()
 const authStore = useAuthStore()
@@ -87,22 +87,21 @@ const sending = ref(false)
 const currentUserId = computed(() => authStore.memberId)
 
 /**
- * Parsing logic to handle raw object strings from backend 
- * (e.g. "LoginUser[memberId=..., nickname=裴浩宇, ...]")
+ * 从服务端返回的用户对象文本中读取昵称
  */
 function parseNickname(userIdRaw: string) {
   if (!userIdRaw) return '未知用户'
-  
+
   // 1. Try string matching for raw Java object string
   if (typeof userIdRaw === 'string' && userIdRaw.includes('nickname=')) {
     const match = userIdRaw.match(/nickname=([^,\]]+)/)
     if (match && match[1]) return match[1].trim()
   }
-  
+
   // 2. Lookup in member store
-  const m = memberStore.members.find(m => m.memberId === userIdRaw)
+  const m = memberStore.members.find((m) => m.memberId === userIdRaw)
   if (m) return m.nickname
-  
+
   return userIdRaw.length > 20 ? '系统用户' : userIdRaw
 }
 
@@ -132,7 +131,7 @@ async function fetchComments() {
     const res = await commentApi.listByTask(props.taskId)
     comments.value = (res.data as any)?.data ?? (Array.isArray(res.data) ? res.data : [])
   } catch {
-    comments.value = []
+    ElMessage.error('评论加载失败')
   } finally {
     loading.value = false
   }
@@ -153,6 +152,7 @@ async function submitComment() {
 }
 
 async function deleteComment(commentId: string) {
+  if (!(await confirmRemoval('确认删除这条评论？此操作不可撤销。'))) return
   try {
     await commentApi.delete(commentId)
     await fetchComments()
@@ -161,8 +161,16 @@ async function deleteComment(commentId: string) {
   }
 }
 
-watch(() => props.taskId, () => { fetchComments() })
-onMounted(() => { fetchComments() })
+watch(
+  () => props.taskId,
+  () => {
+    fetchComments()
+  },
+)
+onMounted(() => {
+  fetchComments()
+})
+defineExpose({ sending, hasDraft: computed(() => !!newComment.value.trim()) })
 </script>
 
 <style scoped>
@@ -271,6 +279,7 @@ onMounted(() => { fetchComments() })
 }
 
 .comment-top {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -283,14 +292,18 @@ onMounted(() => { fetchComments() })
   color: var(--text);
 }
 
-.dot { color: var(--text-faint); }
+.dot {
+  color: var(--text-faint);
+}
 
 .time-stamp {
   font-size: 11px;
   color: var(--text-faint);
 }
 
-.spacer { flex: 1; }
+.spacer {
+  flex: 1;
+}
 
 .delete-btn {
   padding: 0;
@@ -316,6 +329,14 @@ onMounted(() => { fetchComments() })
   color: var(--text-faint);
 }
 
-.empty-placeholder .icon { font-size: 24px; opacity: 0.3; margin-bottom: 8px; display: block; }
-.empty-placeholder p { font-size: 12px; margin: 0; }
+.empty-placeholder .icon {
+  font-size: 24px;
+  opacity: 0.3;
+  margin-bottom: 8px;
+  display: block;
+}
+.empty-placeholder p {
+  font-size: 12px;
+  margin: 0;
+}
 </style>
