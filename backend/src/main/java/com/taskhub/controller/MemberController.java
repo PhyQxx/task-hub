@@ -58,6 +58,9 @@ public class MemberController {
     public ApiResponse<MemberVO> update(@PathVariable String memberId, @RequestBody Member member) {
         member.setMemberId(memberId);
         Member updated = memberService.update(member);
+        if (updated == null) {
+            return ApiResponse.error(404, "Member not found");
+        }
         return ApiResponse.success(MemberVO.from(updated, true));
     }
 

@@ -60,9 +60,18 @@ public class TaskController {
                                      @RequestBody TaskUpdateDTO dto,
                                      Authentication authentication) {
         String userId = currentMemberId(authentication);
+        boolean admin = isGlobalAdmin(authentication);
         Task task = taskService.getById(taskId);
-        if (task != null && !permissionService.canEdit(task.getProjectId(), userId, isGlobalAdmin(authentication))) {
-            return ApiResponse.error(403, "无权编辑该任务");
+        if (task != null) {
+            if (!permissionService.canEdit(task.getProjectId(), userId, admin)) {
+                return ApiResponse.error(403, "无权编辑该任务");
+            }
+            // 若更新请求指定了不同的目标 projectId（跨项目移动），必须同时校验目标项目写权限
+            if (dto != null && dto.getProjectId() != null && !dto.getProjectId().trim().isEmpty()
+                    && !dto.getProjectId().equals(task.getProjectId())
+                    && !permissionService.canEdit(dto.getProjectId(), userId, admin)) {
+                return ApiResponse.error(403, "无权将任务移动至目标项目");
+            }
         }
         return ApiResponse.success(taskService.update(taskId, dto, userId));
     }

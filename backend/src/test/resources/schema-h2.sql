@@ -98,3 +98,14 @@ CREATE TABLE IF NOT EXISTS task_history (
     detail     VARCHAR(2048) NULL,
     created_at TIMESTAMP     NULL
 );
+
+CREATE TABLE IF NOT EXISTS task_comments (
+    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
+    comment_id VARCHAR(64)   NULL,
+    task_id    VARCHAR(64)   NULL,
+    user_id    VARCHAR(128)  NULL,
+    content    VARCHAR(2048) NULL,
+    created_at TIMESTAMP     NULL,
+    updated_at TIMESTAMP     NULL,
+    CONSTRAINT uk_task_comments_comment_id UNIQUE (comment_id)
+);

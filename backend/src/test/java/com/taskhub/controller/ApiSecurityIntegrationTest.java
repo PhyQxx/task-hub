@@ -3,9 +3,12 @@ package com.taskhub.controller;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.taskhub.entity.Member;
+import com.taskhub.entity.Task;
 import com.taskhub.support.SecurityIntegrationTestBase;
+import com.taskhub.util.JwtUtils;
 import com.taskhub.util.TaskIdGenerator;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -50,24 +53,34 @@ class ApiSecurityIntegrationTest extends SecurityIntegrationTestBase {
     private MockMvc mockMvc;
     @Autowired
     private ObjectMapper objectMapper;
+    @Autowired
+    private JwtUtils jwtUtils;
     @MockBean
     private TaskIdGenerator taskIdGenerator;
 
     private String adminToken;
     private String userToken;
     private String ownerToken;
+    private String viewerToken;
     private String outsiderToken;
     private final AtomicInteger idSeq = new AtomicInteger(100);
 
     @BeforeAll
     void setUpAccounts() throws Exception {
         seedBaseData();
-        when(taskIdGenerator.nextTaskId()).thenAnswer(inv -> "TT-TEST-" + idSeq.incrementAndGet());
-        when(taskIdGenerator.nextWorkLogId()).thenAnswer(inv -> "WL-TEST-" + idSeq.incrementAndGet());
         adminToken = loginAndGetToken(ADMIN_PHONE, TEST_PASSWORD);
         userToken = loginAndGetToken(USER_PHONE, TEST_PASSWORD);
         ownerToken = loginAndGetToken(OWNER_PHONE, TEST_PASSWORD);
+        viewerToken = loginAndGetToken(VIEWER_PHONE, TEST_PASSWORD);
         outsiderToken = loginAndGetToken(OUTSIDER_PHONE, TEST_PASSWORD);
+    }
+
+    @BeforeEach
+    void stubIdGenerator() {
+        when(taskIdGenerator.nextTaskId()).thenAnswer(inv -> "TT-TEST-" + idSeq.incrementAndGet());
+        when(taskIdGenerator.nextWorkLogId()).thenAnswer(inv -> "WL-TEST-" + idSeq.incrementAndGet());
+        when(taskIdGenerator.nextProjectId()).thenAnswer(inv -> "PRJ-TEST-" + idSeq.incrementAndGet());
+        when(taskIdGenerator.nextCommentId()).thenAnswer(inv -> "CM-TEST-" + idSeq.incrementAndGet());
     }
 
     // ====== 第 4 项：未登录返回 401 ======
@@ -348,6 +361,170 @@ class ApiSecurityIntegrationTest extends SecurityIntegrationTestBase {
         // 清理临时成员
         mockMvc.perform(delete("/api/members/{id}", tempMemberId).header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk());
+    }
+
+    // ====== QA-DEF-1：POST /api/tasks/dependencies 仅管理员可用 ======
+
+    @Test
+    @DisplayName("QA-DEF-1：非管理员/viewer/项目 owner 调用 POST /api/tasks/dependencies 返回 403，管理员正常")
+    void post_task_dependencies_is_admin_only() throws Exception {
+        String depBody = "{\"taskId\":\"" + TASK_ID + "\",\"dependsOn\":\"" + TASK_ID + "\",\"dependencyType\":\"FS\"}";
+        for (String nonAdminToken : new String[]{outsiderToken, viewerToken, userToken, ownerToken}) {
+            mockMvc.perform(post("/api/tasks/dependencies")
+                            .header("Authorization", bearer(nonAdminToken))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(depBody))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(post("/api/tasks/dependencies")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(depBody))
+                .andExpect(status().isOk());
+        // 清理测试依赖
+        mockMvc.perform(delete("/api/tasks/dependencies")
+                        .param("taskId", TASK_ID)
+                        .param("dependsOn", TASK_ID)
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk());
+    }
+
+    // ====== QA-DEF-2：管理员降权后旧 JWT 立即失去 ROLE_ADMIN，且 JWT 具备有效期 ======
+
+    @Test
+    @DisplayName("QA-DEF-2：管理员降权为 user 后旧 JWT 立即丧失管理权限并脱敏敏感字段；过期 JWT 返回 401")
+    void demoted_admin_old_jwt_immediately_loses_admin_role_and_expired_jwt_rejected() throws Exception {
+        String tempAdminPhone = "13800000094";
+        MvcResult created = mockMvc.perform(post("/api/members").header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"临时管理员\",\"phone\":\"" + tempAdminPhone + "\",\"password\":\"Temp1234!\",\"role\":\"admin\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String tempAdminId = readData(created).path("memberId").asText();
+        String oldAdminToken = loginAndGetToken(tempAdminPhone, "Temp1234!");
+
+        // 1. JWT 必须携带合理的过期时间（未来时间）
+        assertThat(jwtUtils.getExpirationFromToken(oldAdminToken)).isInTheFuture();
+
+        // 2. 降权前：可查看他人手机号、可访问管理员接口
+        MvcResult beforeMembers = mockMvc.perform(get("/api/members/{id}", ADMIN_MEMBER_ID)
+                        .header("Authorization", bearer(oldAdminToken)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(readData(beforeMembers).path("phone").asText()).isEqualTo(ADMIN_PHONE);
+
+        // 3. 主管理员将其降权为 user 并修改昵称
+        mockMvc.perform(put("/api/members/{id}", tempAdminId).header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"user\",\"nickname\":\"已降权成员\"}"))
+                .andExpect(status().isOk());
+
+        // 4. 降权后：旧 Token 调用管理写接口立刻 403，成员敏感字段立刻脱敏，/api/auth/me 反映最新角色与昵称
+        mockMvc.perform(post("/api/projects").header("Authorization", bearer(oldAdminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"降权越权项目\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/tasks/dependencies").header("Authorization", bearer(oldAdminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"taskId\":\"" + TASK_ID + "\",\"dependsOn\":\"" + TASK_ID + "\"}"))
+                .andExpect(status().isForbidden());
+
+        MvcResult afterMembers = mockMvc.perform(get("/api/members/{id}", ADMIN_MEMBER_ID)
+                        .header("Authorization", bearer(oldAdminToken)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(readData(afterMembers).path("phone").isNull()).isTrue();
+        assertThat(readData(afterMembers).path("email").isNull()).isTrue();
+
+        MvcResult meRes = mockMvc.perform(get("/api/auth/me").header("Authorization", bearer(oldAdminToken)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(readData(meRes).path("role").asText()).isEqualTo("user");
+        assertThat(readData(meRes).path("nickname").asText()).isEqualTo("已降权成员");
+
+        // 5. 已过期 JWT 应被拒绝（401）
+        String expiredToken = jwtUtils.generateToken(ADMIN_MEMBER_ID, "测试管理员", "admin", -1000L);
+        mockMvc.perform(get("/api/members").header("Authorization", bearer(expiredToken)))
+                .andExpect(status().isUnauthorized());
+
+        // 清理临时成员
+        mockMvc.perform(delete("/api/members/{id}", tempAdminId).header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk());
+    }
+
+    // ====== QA-DEF-3：跨项目移动任务校验目标项目写权限 ======
+
+    @Test
+    @DisplayName("QA-DEF-3：PUT /api/tasks/{id} 跨项目移动到无权目标项目返回 403 且不改库")
+    void cross_project_task_move_requires_target_project_edit_permission() throws Exception {
+        // user 是 PRJ-T0001 的 member，但不是 PRJ-T0002 的成员
+        MvcResult moveDenied = mockMvc.perform(put("/api/tasks/{id}", TASK_ID)
+                        .header("Authorization", bearer(userToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"projectId\":\"" + PROJECT_ID_2 + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(readCode(moveDenied)).isEqualTo(403);
+
+        // 确认数据库未修改
+        Task stored = taskMapper.selectOne(
+                new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Task>().eq("task_id", TASK_ID));
+        assertThat(stored).isNotNull();
+        assertThat(stored.getProjectId()).isEqualTo(PROJECT_ID);
+    }
+
+    // ====== QA-DEF-4：评论作者 userId 为纯 memberId ======
+
+    @Test
+    @DisplayName("QA-DEF-4：POST/DELETE /api/comments 落库与鉴权均使用纯 memberId 而非 LoginUser.toString()")
+    void comment_uses_pure_member_id_and_enforces_author_delete() throws Exception {
+        MvcResult createRes = mockMvc.perform(post("/api/comments")
+                        .header("Authorization", bearer(userToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"taskId\":\"" + TASK_ID + "\",\"content\":\"纯memberId评论\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(readCode(createRes)).isZero();
+        JsonNode created = readData(createRes);
+        String commentId = created.path("commentId").asText();
+        assertThat(created.path("userId").asText()).isEqualTo(USER_MEMBER_ID);
+        assertThat(created.path("userId").asText()).doesNotContain("LoginUser[");
+
+        // 非作者尝试删除：评论保持存在
+        mockMvc.perform(delete("/api/comments/{id}", commentId)
+                        .header("Authorization", bearer(outsiderToken)))
+                .andExpect(status().isOk());
+        MvcResult listAfterOther = mockMvc.perform(get("/api/comments/task/{id}", TASK_ID)
+                        .header("Authorization", bearer(userToken)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(listAfterOther.getResponse().getContentAsString(StandardCharsets.UTF_8)).contains(commentId);
+
+        // 作者本人删除：评论被移除
+        mockMvc.perform(delete("/api/comments/{id}", commentId)
+                        .header("Authorization", bearer(userToken)))
+                .andExpect(status().isOk());
+        MvcResult listAfterAuthor = mockMvc.perform(get("/api/comments/task/{id}", TASK_ID)
+                        .header("Authorization", bearer(userToken)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(listAfterAuthor.getResponse().getContentAsString(StandardCharsets.UTF_8)).doesNotContain(commentId);
+    }
+
+    // ====== QA-DEF-5：PUT /api/members/{non-existent} 返回 404 ======
+
+    @Test
+    @DisplayName("QA-DEF-5：PUT /api/members/{non-existent} 返回与 GET 一致的 404")
+    void update_non_existent_member_returns_404() throws Exception {
+        MvcResult res = mockMvc.perform(put("/api/members/{id}", "non-existent-id-999")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"ghost\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(readCode(res)).isEqualTo(404);
+        JsonNode json = objectMapper.readTree(res.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(json.path("message").asText()).isEqualTo("Member not found");
     }
 
     // ====== 第 2 项：响应不包含密码字段 ======

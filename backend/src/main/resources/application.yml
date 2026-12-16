@@ -35,6 +35,7 @@ mybatis-plus:
 task-hub:
   jwt:
     secret: TaskHubSecretKey2026PhyQxxTeamTaskTracker
+    expiration-ms: 604800000
   id:
     prefix: TT
     date-format: yyyyMMdd

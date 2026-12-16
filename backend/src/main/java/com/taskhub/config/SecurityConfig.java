@@ -50,8 +50,9 @@ public class SecurityConfig {
                 // 项目成员管理
                 .requestMatchers(HttpMethod.POST, "/api/projects/*/members").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.DELETE, "/api/projects/*/members/**").hasRole("ADMIN")
-                // 任务删除
+                // 任务删除与依赖关系写入（与 DELETE /api/tasks/dependencies、POST/DELETE /api/gantt/links 一致，仅管理员）
                 .requestMatchers(HttpMethod.DELETE, "/api/tasks/**").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/tasks/dependencies").hasRole("ADMIN")
                 // 甘特图依赖关系管理
                 .requestMatchers(HttpMethod.POST, "/api/gantt/links").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.DELETE, "/api/gantt/links").hasRole("ADMIN")
