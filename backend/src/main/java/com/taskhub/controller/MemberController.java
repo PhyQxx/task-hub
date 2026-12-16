@@ -1,11 +1,14 @@
 package com.taskhub.controller;
 
+import com.taskhub.config.JwtAuthenticationFilter.LoginUser;
 import com.taskhub.entity.Member;
 import com.taskhub.entity.Task;
 import com.taskhub.service.MemberService;
 import com.taskhub.service.TaskService;
 import com.taskhub.vo.ApiResponse;
+import com.taskhub.vo.MemberVO;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -19,20 +22,22 @@ public class MemberController {
     private final TaskService taskService;
 
     @GetMapping
-    public ApiResponse<List<Member>> list() {
-        return ApiResponse.success(memberService.list());
+    public ApiResponse<List<MemberVO>> list(Authentication authentication) {
+        // 成员列表被普通视图（负责人选择、团队成员页）共用，登录即可访问，
+        // 但敏感字段（phone/email）仅管理员可见，且任何情况都不返回 password。
+        return ApiResponse.success(MemberVO.fromList(memberService.list(), isAdmin(authentication)));
     }
 
     @GetMapping("/{memberId}")
-    public ApiResponse<Member> get(@PathVariable String memberId) {
+    public ApiResponse<MemberVO> get(@PathVariable String memberId, Authentication authentication) {
         Member member = memberService.getById(memberId);
         if (member == null) return ApiResponse.error(404, "Member not found");
-        return ApiResponse.success(member);
+        return ApiResponse.success(MemberVO.from(member, isAdmin(authentication)));
     }
 
     @GetMapping("/role/{role}")
-    public ApiResponse<List<Member>> getByRole(@PathVariable String role) {
-        return ApiResponse.success(memberService.getByRole(role));
+    public ApiResponse<List<MemberVO>> getByRole(@PathVariable String role, Authentication authentication) {
+        return ApiResponse.success(MemberVO.fromList(memberService.getByRole(role), isAdmin(authentication)));
     }
 
     // 获取所有可选角色
@@ -45,8 +50,8 @@ public class MemberController {
     }
 
     @PostMapping
-    public ApiResponse<Member> create(@RequestBody Member member) {
-        return ApiResponse.success(memberService.create(member));
+    public ApiResponse<MemberVO> create(@RequestBody Member member) {
+        return ApiResponse.success(MemberVO.from(memberService.create(member), true));
     }
 
     @PutMapping("/{memberId}")
@@ -66,5 +71,11 @@ public class MemberController {
     @GetMapping("/{memberId}/tasks")
     public ApiResponse<List<Task>> memberTasks(@PathVariable String memberId) {
         return ApiResponse.success(taskService.listByMemberId(memberId));
+    }
+
+    private boolean isAdmin(Authentication authentication) {
+        return authentication != null
+                && authentication.getPrincipal() instanceof LoginUser loginUser
+                && "admin".equalsIgnoreCase(loginUser.role());
     }
 }

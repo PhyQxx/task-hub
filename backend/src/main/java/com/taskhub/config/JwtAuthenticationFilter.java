@@ -67,7 +67,21 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (StringUtils.hasText(bearerToken) && bearerToken.startsWith("Bearer ")) {
             return bearerToken.substring(7);
         }
+        // WebSocket 握手是浏览器发起的升级请求，无法携带 Authorization 头，
+        // 仅对 /ws/**、/api/ws/** 额外支持 ?token= 查询参数（SockJS 各传输均会透传查询参数）。
+        if (isWebSocketHandshake(request)) {
+            String queryToken = request.getParameter("token");
+            if (StringUtils.hasText(queryToken)) {
+                return queryToken;
+            }
+        }
         return null;
+    }
+
+    private boolean isWebSocketHandshake(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        return uri != null && (uri.startsWith("/ws/") || uri.equals("/ws")
+                || uri.startsWith("/api/ws/") || uri.equals("/api/ws"));
     }
 
     // 登录用户信息

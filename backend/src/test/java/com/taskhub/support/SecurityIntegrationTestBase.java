@@ -1,0 +1,98 @@
+package com.taskhub.support;
+
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.taskhub.entity.Member;
+import com.taskhub.entity.Project;
+import com.taskhub.entity.ProjectMember;
+import com.taskhub.entity.Task;
+import com.taskhub.mapper.MemberMapper;
+import com.taskhub.mapper.ProjectMapper;
+import com.taskhub.mapper.ProjectMemberMapper;
+import com.taskhub.mapper.TaskMapper;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+/**
+ * 权限集成测试公共基类：H2 内存库（MODE=MySQL）+ 幂等种子数据 + 登录辅助。
+ * 种子账号均为合成数据（手机号 1380000000x，密码 Test1234!）。
+ */
+public abstract class SecurityIntegrationTestBase {
+
+    /**
+     * H2 内存库（MODE=MySQL）测试上下文属性。
+     * 注意：注解属性只接受常量表达式，两个测试类需内联同一份字面量
+     * （jdbc:h2:mem:taskhub-sec + DB_CLOSE_DELAY=-1，保证跨上下文共享同一份数据）。
+     */
+    public static final String H2_URL =
+            "jdbc:h2:mem:taskhub-sec;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;DB_CLOSE_DELAY=-1";
+
+    public static final String ADMIN_PHONE = "13800000001";
+    public static final String USER_PHONE = "13800000002";
+    public static final String TEST_PASSWORD = "Test1234!";
+    public static final String ADMIN_MEMBER_ID = "t-admin-001";
+    public static final String USER_MEMBER_ID = "t-user-002";
+    public static final String PROJECT_ID = "PRJ-T0001";
+    public static final String TASK_ID = "TT-T0001";
+
+    @Autowired
+    protected MemberMapper memberMapper;
+    @Autowired
+    protected ProjectMapper projectMapper;
+    @Autowired
+    protected ProjectMemberMapper projectMemberMapper;
+    @Autowired
+    protected TaskMapper taskMapper;
+    @Autowired
+    protected PasswordEncoder passwordEncoder;
+
+    /** 幂等写入种子数据：管理员 + 普通成员（项目成员）+ 项目 + 任务 */
+    protected void seedBaseData() {
+        if (memberMapper.findByPhone(ADMIN_PHONE) == null) {
+            Member admin = new Member();
+            admin.setMemberId(ADMIN_MEMBER_ID);
+            admin.setPhone(ADMIN_PHONE);
+            admin.setPassword(passwordEncoder.encode(TEST_PASSWORD));
+            admin.setNickname("测试管理员");
+            admin.setRole("admin");
+            admin.setIsActive(1);
+            admin.setWeeklyCapacity(40f);
+            memberMapper.insert(admin);
+        }
+        if (memberMapper.findByPhone(USER_PHONE) == null) {
+            Member user = new Member();
+            user.setMemberId(USER_MEMBER_ID);
+            user.setPhone(USER_PHONE);
+            user.setPassword(passwordEncoder.encode(TEST_PASSWORD));
+            user.setNickname("测试成员");
+            user.setRole("user");
+            user.setIsActive(1);
+            user.setWeeklyCapacity(40f);
+            memberMapper.insert(user);
+        }
+        if (projectMapper.selectCount(new QueryWrapper<Project>().eq("project_id", PROJECT_ID)) == 0) {
+            Project project = new Project();
+            project.setProjectId(PROJECT_ID);
+            project.setName("权限测试项目");
+            project.setOwnerId(ADMIN_MEMBER_ID);
+            project.setStatus("active");
+            projectMapper.insert(project);
+        }
+        if (projectMemberMapper.selectCount(new QueryWrapper<ProjectMember>().eq("project_id", PROJECT_ID)) == 0) {
+            ProjectMember pm = new ProjectMember();
+            pm.setProjectId(PROJECT_ID);
+            pm.setMemberId(USER_MEMBER_ID);
+            pm.setRole("member");
+            projectMemberMapper.insert(pm);
+        }
+        if (taskMapper.selectCount(new QueryWrapper<Task>().eq("task_id", TASK_ID)) == 0) {
+            Task task = new Task();
+            task.setTaskId(TASK_ID);
+            task.setTitle("权限测试任务");
+            task.setProjectId(PROJECT_ID);
+            task.setAssigneeId(USER_MEMBER_ID);
+            task.setStatus("TODO");
+            task.setProgress(0);
+            taskMapper.insert(task);
+        }
+    }
+}
