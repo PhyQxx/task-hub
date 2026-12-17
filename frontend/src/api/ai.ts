@@ -8,6 +8,7 @@ export interface AiCapabilities {
   schedule: boolean
   copilot: boolean
   taskUpdate?: boolean
+  weeklyReport?: boolean
 }
 
 export interface WorkLogDraft {
@@ -69,7 +70,34 @@ export interface AiTaskUpdateReceipt {
   projectId: string
 }
 
+export type WeeklyReportAudience = 'team' | 'leadership'
+
+export interface WeeklyReportInput {
+  projectId: string
+  weekStart?: string
+  audience: WeeklyReportAudience
+}
+
+export interface WeeklyReportPreview {
+  projectId: string
+  projectName: string
+  weekStart: string
+  weekEnd: string
+  previousWeekStart: string
+  audience: WeeklyReportAudience
+  markdown: string
+  sections: {
+    key: 'delivered' | 'overdue' | 'blocked' | 'nextWeek'
+    title: string
+    items: { taskId: string; title: string; detail: string }[]
+  }[]
+  warnings: string[]
+  comparison: { delivered: number; previousDelivered: number }
+}
+
 export const aiApi = {
+  weeklyReportPreview: (input: WeeklyReportInput, signal: AbortSignal) =>
+    client.post<ApiResponse<WeeklyReportPreview>>('/ai/weekly-report/preview', input, { signal }),
   taskUpdatePreview: (input: { projectId: string; text: string; taskId?: string }, signal: AbortSignal) =>
     client.post<ApiResponse<AiTaskUpdatePreview>>('/ai/task-updates/preview', input, { signal }),
   taskUpdateCommit: (draftId: string) =>

@@ -37,6 +37,19 @@
           </button>
         </div>
       </article>
+      <article v-if="store.weeklyReportEnabled" class="ai-cap" :class="{ off: !store.canWeeklyReport }">
+        <span class="ai-cap-icon" aria-hidden="true"><HubIcon name="magic" :size="17" /></span>
+        <div>
+          <strong>项目周报</strong>
+          <p>汇总交付、逾期、阻塞和下周计划。结果仅供预览与复制，不会修改任务或发送消息。</p>
+        </div>
+        <div class="ai-cap-side">
+          <span class="ai-tag read">{{ store.canWeeklyReport ? '只读' : store.projectId ? '需项目权限' : '选择项目后可用' }}</span>
+          <button v-if="store.canWeeklyReport" type="button" class="ai-card-btn quiet" @click="store.openWeeklyReport()">
+            试试
+          </button>
+        </div>
+      </article>
       <p class="ai-cap-quote">任务名称和被明确提交的描述可能发给已批准的模型。请不要粘贴密钥或未获准的内容。</p>
     </div>
   </div>

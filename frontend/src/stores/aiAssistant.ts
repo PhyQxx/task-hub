@@ -271,6 +271,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   const catalogOpen = ref(false)
   const busy = ref(false)
   const status = ref('')
+  const weeklyReportOpen = ref(false)
   const taskUpdateOpen = ref(false)
   const taskUpdateCommitState = ref<'idle' | 'sending' | 'uncertain'>('idle')
   const taskUpdateReviewProjects = ref<string[]>([])
@@ -290,6 +291,12 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         .flatMap((chat) => chat.messages)
         .filter((message) => isPendingDraft(message.card)).length,
   )
+  const weeklyReportEnabled = computed(() => capabilities.value.weeklyReport === true)
+  const canWeeklyReport = computed(
+    () => auth.isLoggedIn && !!projectId.value && weeklyReportEnabled.value &&
+      ['admin', 'owner', 'member', 'viewer'].includes(roleOf(projectId.value)),
+  )
+  const weeklyReportScope = computed(() => JSON.stringify([auth.memberId, projectId.value]))
   const taskUpdateEnabled = computed(() => capabilities.value.taskUpdate === true)
   const taskUpdateLocked = computed(() => taskUpdateCommitState.value !== 'idle')
   const taskUpdateNeedsReview = computed(() => taskUpdateReviewProjects.value.includes(projectId.value))
@@ -306,7 +313,8 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   const available = computed(
     () =>
       auth.isLoggedIn &&
-      (canTaskUpdate.value || Object.entries(capabilities.value).some(([key, value]) => key !== 'taskUpdate' && value)),
+      (canTaskUpdate.value || canWeeklyReport.value ||
+        Object.entries(capabilities.value).some(([key, value]) => key !== 'taskUpdate' && key !== 'weeklyReport' && value)),
   )
   const projectItems = computed(() => [
     { id: '', label: '全部项目' },
@@ -315,9 +323,10 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   const welcomeText = computed(() => {
     if (!projectId.value) return '选择项目后，可以问答、建单、查风险、起草日志。'
     const usable = AI_CAPABILITIES.filter((c) => can(c.key))
-    if (!usable.length) return '当前项目没有可用的 AI 能力。'
+    const actions = [...usable.map((c) => c.short), ...(canWeeklyReport.value ? ['起草项目周报'] : [])]
+    if (!actions.length) return '当前项目没有可用的 AI 能力。'
     const writes = usable.some((c) => c.write)
-    return `可以${usable.map((c) => c.short).join('、')}。${
+    return `可以${actions.join('、')}。${
       writes ? '写入操作会先给你预览。' : '所有结果都只读，不会改动项目。'
     }`
   })
@@ -333,6 +342,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       stop()
       rememberTaskUpdateVerification(before)
       closeTaskUpdate(true)
+      closeWeeklyReport()
       ensureChat(id)
     },
     { flush: 'sync', immediate: true },
@@ -343,6 +353,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     () => {
       stop()
       closeTaskUpdate(true)
+      closeWeeklyReport()
       taskUpdateReviewProjects.value = []
       open.value = false
       catalogOpen.value = false
@@ -421,6 +432,21 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     { flush: 'sync' },
   )
 
+  watch(canWeeklyReport, (allowed) => {
+    if (!allowed) closeWeeklyReport()
+  }, { flush: 'sync' })
+
+  function openWeeklyReport(): boolean {
+    if (!canWeeklyReport.value || busy.value || !closeTaskUpdate()) return false
+    weeklyReportOpen.value = true
+    catalogOpen.value = false
+    open.value = true
+    return true
+  }
+  function closeWeeklyReport() {
+    weeklyReportOpen.value = false
+  }
+
   function rememberTaskUpdateVerification(id?: string) {
     if (id && taskUpdateLocked.value && !taskUpdateReviewProjects.value.includes(id))
       taskUpdateReviewProjects.value.push(id)
@@ -431,6 +457,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
 
   function openTaskUpdate(target?: { taskId: string; title: string }): boolean {
     if (!canTaskUpdate.value || busy.value || taskUpdateLocked.value) return false
+    closeWeeklyReport()
     taskUpdateTarget.value = target
     taskUpdateOpen.value = true
     catalogOpen.value = false
@@ -447,6 +474,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
 
   function closePanel() {
     if (!closeTaskUpdate()) return
+    closeWeeklyReport()
     open.value = false
     catalogOpen.value = false
     stop()
@@ -838,6 +866,12 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     hasConversation,
     pendingCount,
     available,
+    canWeeklyReport,
+    weeklyReportEnabled,
+    weeklyReportOpen,
+    weeklyReportScope,
+    openWeeklyReport,
+    closeWeeklyReport,
     canTaskUpdate,
     taskUpdateEnabled,
     taskUpdateLocked,

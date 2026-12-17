@@ -17,6 +17,7 @@ public class AiCapabilityController {
     private final boolean schedule;
     private final boolean copilot;
     private final boolean taskUpdate;
+    private final boolean weeklyReport;
 
     public AiCapabilityController(
             @Value("${taskhub.ai.worklog-enabled:${TASKHUB_AI_WORKLOG_ENABLED:false}}") boolean workLogDraft,
@@ -24,13 +25,15 @@ public class AiCapabilityController {
             @Value("${taskhub.ai.decompose-enabled:${TASKHUB_AI_DECOMPOSE_ENABLED:false}}") boolean decompose,
             @Value("${taskhub.ai.schedule-enabled:${TASKHUB_AI_SCHEDULE_ENABLED:false}}") boolean schedule,
             @Value("${taskhub.ai.copilot-enabled:${TASKHUB_AI_COPILOT_ENABLED:false}}") boolean copilot,
-            @Value("${taskhub.ai.task-update-enabled:${TASKHUB_AI_TASK_UPDATE_ENABLED:false}}") boolean taskUpdate) {
+            @Value("${taskhub.ai.task-update-enabled:${TASKHUB_AI_TASK_UPDATE_ENABLED:false}}") boolean taskUpdate,
+            @Value("${taskhub.ai.weekly-report-enabled:${TASKHUB_AI_WEEKLY_REPORT_ENABLED:false}}") boolean weeklyReport) {
         this.workLogDraft = workLogDraft;
         this.projectRisk = projectRisk;
         this.decompose = decompose;
         this.schedule = schedule;
         this.copilot = copilot;
         this.taskUpdate = taskUpdate;
+        this.weeklyReport = weeklyReport;
     }
 
     @GetMapping("/capabilities")
@@ -38,8 +41,9 @@ public class AiCapabilityController {
         if (authentication == null || !(authentication.getPrincipal() instanceof LoginUser)) {
             return ApiResponse.error(401, "请先登录");
         }
-        return ApiResponse.success(new Capabilities(workLogDraft, projectRisk, decompose, schedule, copilot, taskUpdate));
+        return ApiResponse.success(new Capabilities(workLogDraft, projectRisk, decompose, schedule, copilot, taskUpdate, weeklyReport));
     }
 
-    public record Capabilities(boolean workLogDraft, boolean projectRisk, boolean decompose, boolean schedule, boolean copilot, boolean taskUpdate) {}
+    public record Capabilities(boolean workLogDraft, boolean projectRisk, boolean decompose, boolean schedule, boolean copilot, boolean taskUpdate,
+                               boolean weeklyReport) {}
 }

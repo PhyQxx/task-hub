@@ -33,6 +33,17 @@
     </div>
     <div class="ai-head-actions">
       <button
+        v-if="store.canWeeklyReport"
+        type="button"
+        class="ai-pill"
+        :class="{ accent: store.weeklyReportOpen }"
+        :aria-pressed="store.weeklyReportOpen"
+        :disabled="store.busy || store.taskUpdateLocked"
+        @click="store.weeklyReportOpen ? store.closeWeeklyReport() : store.openWeeklyReport()"
+      >
+        项目周报
+      </button>
+      <button
         v-if="store.canTaskUpdate"
         type="button"
         class="ai-pill"
@@ -46,7 +57,7 @@
       <button
         type="button"
         class="ai-pill"
-        v-if="!store.taskUpdateOpen"
+        v-if="!store.taskUpdateOpen && !store.weeklyReportOpen"
         data-ai-catalog
         :aria-expanded="store.catalogOpen"
         @click="store.toggleCatalog()"
@@ -56,7 +67,7 @@
       <button
         type="button"
         class="icon-btn"
-        v-if="!store.taskUpdateOpen"
+        v-if="!store.taskUpdateOpen && !store.weeklyReportOpen"
         aria-label="新对话"
         title="新对话"
         :disabled="store.busy || !store.hasConversation"

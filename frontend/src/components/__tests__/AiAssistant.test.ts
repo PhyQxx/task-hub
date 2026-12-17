@@ -9,6 +9,9 @@ import { useAuthStore, useProjectStore, useTaskStore, useGanttStore } from '@/st
 import { aiWorkspaceApi } from '@/api/aiWorkspace'
 import { aiApi, type AiCapabilities } from '@/api/ai'
 
+import { ElDatePicker } from 'element-plus'
+import type { WeeklyReportPreview } from '@/api/ai'
+
 const push = vi.fn().mockResolvedValue(undefined)
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push, currentRoute: { value: { path: '/gantt', name: 'gantt' } } }),
@@ -33,6 +36,7 @@ vi.mock('@/api/ai', async (importOriginal) => ({
     scheduleCommit: vi.fn(),
     taskUpdatePreview: vi.fn(),
     taskUpdateCommit: vi.fn(),
+    weeklyReportPreview: vi.fn(),
   },
 }))
 vi.mock('element-plus', async (importOriginal) => ({
@@ -507,5 +511,145 @@ describe('明确选择更新已有任务', () => {
     await button('更新任务').trigger('click')
     expect((input().element as HTMLTextAreaElement).value).toBe('')
     expect(button('确认更新任务')).toBeUndefined()
+  })
+})
+
+
+describe('项目周报只读预览', () => {
+  const off = { workLogDraft: false, projectRisk: false, decompose: false, schedule: false, copilot: false }
+  const weekly = { ...off, weeklyReport: true }
+  const makeReport = (weekStart: string, audience: 'team' | 'leadership' = 'team'): WeeklyReportPreview => ({
+    projectId: 'P1',
+    projectName: 'ELN',
+    weekStart,
+    weekEnd: '2026-11-22',
+    previousWeekStart: '2026-11-09',
+    audience,
+    markdown: '# 项目周报\n\n完成 1 项',
+    sections: [{
+      key: 'delivered',
+      title: '本周交付',
+      items: [{ taskId: 'TT-1', title: '<img src=x> 交付任务', detail: '<script>不执行</script>' }],
+    }],
+    warnings: ['当前状态无法还原历史快照。'],
+    comparison: { delivered: 1, previousDelivered: 2 },
+  })
+  const button = (label: string) => wrapper!.findAll('button').find((b) => b.text() === label)!
+  const submit = () => wrapper!.get('form.weekly-controls').trigger('submit')
+  const openWeekly = async () => {
+    await openPanel()
+    await button('项目周报').trigger('click')
+    await nextTick()
+  }
+  const setWeek = async (iso: string) => {
+    wrapper!.getComponent(ElDatePicker).vm.$emit('update:modelValue', iso)
+    await nextTick()
+  }
+
+  it('未开通能力、未选择项目、没有项目查看权限时不显示入口', async () => {
+    const { store, projects } = await setup('viewer', weekly)
+    expect(store.available).toBe(true)
+    projects.selectProject('')
+    expect(store.available).toBe(false)
+    projects.selectProject('P1')
+    const auth = useAuthStore()
+    auth.setProjectRoles({})
+    auth.setProjectRole('', 'P1')
+    expect(store.canWeeklyReport).toBe(false)
+    expect(store.openWeeklyReport()).toBe(false)
+    expect(aiApi.weeklyReportPreview).not.toHaveBeenCalled()
+  })
+
+  it('旧后端未返回周报能力时不显示周报入口', async () => {
+    const { store } = await setup('owner', allOn)
+    await openPanel()
+    expect(store.weeklyReportEnabled).toBe(false)
+    expect(button('项目周报')).toBeUndefined()
+  })
+
+  it('查看者可选周预览并手动复制；任务依据安全显示且只打开原有详情', async () => {
+    await setup('viewer', weekly)
+    await openWeekly()
+    expect(aiApi.weeklyReportPreview).not.toHaveBeenCalled()
+    await setWeek('2026-11-17')
+    expect(button('生成周报预览').attributes('disabled')).toBeDefined()
+    await submit()
+    expect(aiApi.weeklyReportPreview).not.toHaveBeenCalled()
+    await setWeek('2099-01-05')
+    await submit()
+    expect(aiApi.weeklyReportPreview).not.toHaveBeenCalled()
+    await setWeek('2026-11-16')
+    vi.mocked(aiApi.weeklyReportPreview).mockResolvedValue(ok(makeReport('2026-11-16')))
+    await submit()
+    await flushPromises()
+    expect(aiApi.weeklyReportPreview).toHaveBeenCalledWith({
+      projectId: 'P1', weekStart: '2026-11-16', audience: 'team',
+    }, expect.any(AbortSignal))
+    expect(wrapper!.get('details.weekly-disclosure').attributes('open')).toBeUndefined()
+    expect(wrapper!.get('details.weekly-disclosure').text()).toContain('当前状态无法还原历史快照。')
+    const evidence = wrapper!.get('button[aria-label="查看任务：<img src=x> 交付任务"]')
+    expect(evidence.text()).toBe('<img src=x> 交付任务')
+    expect(wrapper!.find('.weekly-evidence img').exists()).toBe(false)
+    expect(wrapper!.find('.weekly-evidence script').exists()).toBe(false)
+    const onOpen = vi.fn()
+    window.addEventListener('cmd-open-task', onOpen, { once: true })
+    await evidence.trigger('click')
+    expect(onOpen.mock.calls[0]?.[0].detail).toEqual({ taskId: 'TT-1', manual: false, noticeProjectId: 'P1' })
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+    try {
+      expect(writeText).not.toHaveBeenCalled()
+      await wrapper!.get('textarea#weekly-draft').setValue('修改后的草稿')
+      await button('复制周报').trigger('click')
+      await flushPromises()
+      expect(writeText).toHaveBeenCalledExactlyOnceWith('修改后的草稿')
+    } finally {
+      writeText.mockRestore()
+    }
+    expect(aiApi.taskUpdateCommit).not.toHaveBeenCalled()
+    expect(aiWorkspaceApi.commit).not.toHaveBeenCalled()
+  })
+
+  it('切换对象会取消在途结果并要求新预览；关闭时丢弃未保存草稿', async () => {
+    await setup('owner', weekly)
+    await openWeekly()
+    await setWeek('2026-11-16')
+    let resolve!: (result: ReturnType<typeof ok<WeeklyReportPreview>>) => void
+    vi.mocked(aiApi.weeklyReportPreview).mockImplementationOnce(() => new Promise((r) => { resolve = r }))
+    await submit()
+    await submit()
+    expect(aiApi.weeklyReportPreview).toHaveBeenCalledTimes(1)
+    const leadership = wrapper!.findAll('#weekly-audience ~ [role=radiogroup] label').find((item) => item.text() === '管理层')!
+    await leadership.get<HTMLInputElement>('input[type=radio]').setValue(true)
+    expect(vi.mocked(aiApi.weeklyReportPreview).mock.calls[0]![1].aborted).toBe(true)
+    resolve(ok(makeReport('2026-11-16')))
+    await flushPromises()
+    expect(wrapper!.find('textarea#weekly-draft').exists()).toBe(false)
+    vi.mocked(aiApi.weeklyReportPreview).mockResolvedValue(ok(makeReport('2026-11-16', 'leadership')))
+    await submit()
+    await flushPromises()
+    expect(aiApi.weeklyReportPreview).toHaveBeenLastCalledWith({
+      projectId: 'P1', weekStart: '2026-11-16', audience: 'leadership',
+    }, expect.any(AbortSignal))
+    expect(wrapper!.find('textarea#weekly-draft').exists()).toBe(true)
+    await button('返回聊天').trigger('click')
+    await button('项目周报').trigger('click')
+    expect(wrapper!.find('textarea#weekly-draft').exists()).toBe(false)
+  })
+
+  it('切换项目会取消请求，不把旧项目结果带到新项目', async () => {
+    const { store, projects } = await setup('viewer', weekly)
+    await openWeekly()
+    await setWeek('2026-11-16')
+    let resolve!: (result: ReturnType<typeof ok<WeeklyReportPreview>>) => void
+    vi.mocked(aiApi.weeklyReportPreview).mockImplementation(() => new Promise((r) => { resolve = r }))
+    await submit()
+    projects.selectProject('P2')
+    expect(vi.mocked(aiApi.weeklyReportPreview).mock.calls[0]![1].aborted).toBe(true)
+    resolve(ok(makeReport('2026-11-16')))
+    await flushPromises()
+    expect(store.weeklyReportOpen).toBe(false)
+    await button('项目周报').trigger('click')
+    expect(wrapper!.text()).toContain('LIMS v12.1 · 周一至周日')
+    expect(wrapper!.find('textarea#weekly-draft').exists()).toBe(false)
   })
 })
