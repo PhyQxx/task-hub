@@ -36,6 +36,8 @@ const browserGlobals = {
   FormData: 'readonly',
   XMLHttpRequest: 'readonly',
   AbortController: 'readonly',
+  AbortSignal: 'readonly',
+  TextDecoder: 'readonly',
   performance: 'readonly',
   crypto: 'readonly',
 }
