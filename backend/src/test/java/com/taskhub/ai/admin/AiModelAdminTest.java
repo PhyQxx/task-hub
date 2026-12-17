@@ -1,12 +1,12 @@
 package com.taskhub.ai.admin;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Set;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import static org.assertj.core.api.Assertions.*;
 
 class AiModelAdminTest {
@@ -22,13 +22,11 @@ class AiModelAdminTest {
         var gateway=new BoundedModelGateway(config,json);
         assertThat(config.read().available()).isFalse();
         assertThat(gateway.complete("copilot","project-a","instruction",json.createObjectNode())).isEmpty();
-        for (String statement: Files.readString(Path.of("migrations","ai_model_config_v1.sql")).split(";"))
-            if (!statement.isBlank()) jdbc.execute(statement);
+        migrate(ds,"ai_model_config_v1.sql");
         assertThat(config.read().available()).isFalse();
-        jdbc.execute(Files.readString(Path.of("migrations","ai_model_provider_v2.sql")).lines()
-            .filter(line -> !line.startsWith("--")).findFirst().orElseThrow());
+        migrate(ds,"ai_model_provider_v2.sql");
         assertThat(config.read().available()).isFalse();
-        migrate(jdbc,"ai_model_custom_v3.sql");
+        migrate(ds,"ai_model_custom_v3.sql");
         var update=new AiModelConfig.Update(0L,AiProvider.deepseek,"deepseek-flash",true,Set.of("copilot"),Set.of("project-a"));
         assertThat(config.update(update)).isEqualTo(1);
         assertThat(config.update(update)).isZero();
@@ -62,9 +60,8 @@ class AiModelAdminTest {
         assertThat(admin.test(null).getCode()).isEqualTo(403);
     }
 
-    private static void migrate(JdbcTemplate jdbc, String name) throws Exception {
-        var source=Files.readString(Path.of("migrations",name)).replaceAll("(?m)^--[^\n]*","");
-        for(String statement:source.split(";")) if(!statement.isBlank()) jdbc.execute(statement);
+    private static void migrate(JdbcDataSource ds, String name) {
+        new ResourceDatabasePopulator(new ClassPathResource("fixtures/ai/" + name)).execute(ds);
     }
 
     @Test
@@ -75,7 +72,7 @@ class AiModelAdminTest {
         jdbc.execute("CREATE TABLE projects (project_id VARCHAR(64) PRIMARY KEY)");
         jdbc.update("INSERT INTO projects VALUES (?)","project-a");
         for (String migration : new String[]{"ai_model_config_v1.sql","ai_model_provider_v2.sql","ai_model_custom_v3.sql"})
-            migrate(jdbc,migration);
+            migrate(ds,migration);
         String crypto=java.util.Base64.getEncoder().encodeToString(new byte[32]);
         String proxy="https://model.example.com/v1";
         var cfg=new AiModelConfig(jdbc,true,"official-deepseek","official-glm",proxy,crypto);

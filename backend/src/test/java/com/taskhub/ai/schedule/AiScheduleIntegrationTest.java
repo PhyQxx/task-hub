@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(properties={
     "spring.datasource.url=jdbc:h2:mem:ai-schedule;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;DB_CLOSE_DELAY=-1",
     "spring.datasource.driver-class-name=org.h2.Driver","spring.datasource.username=sa","spring.datasource.password=",
-    "spring.sql.init.mode=always","spring.sql.init.schema-locations=classpath:schema-h2.sql,classpath:db/migration/ai_schedule_receipts.sql",
+    "spring.sql.init.mode=always","spring.sql.init.schema-locations=classpath:schema-h2.sql,classpath:fixtures/ai/ai_schedule_receipts.sql",
     "taskhub.ai.schedule-enabled=true",
     "mybatis-plus.configuration.log-impl=org.apache.ibatis.logging.nologging.NoLoggingImpl"
 })
