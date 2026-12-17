@@ -17,9 +17,9 @@
     </div>
 
     <div v-else-if="error" style="text-align: center; padding: 24px; color: var(--danger)">
-      {{ error }} <button class="btn" @click="fetchRecommendations">
+      {{ error }} <el-button class="btn" @click="fetchRecommendations">
         重试
-      </button>
+      </el-button>
     </div>
 
     <div v-else-if="!recommendations.length" style="text-align: center; padding: 24px; color: var(--text-faint)">
@@ -46,12 +46,12 @@
     </div>
 
     <div class="modal-actions">
-      <button class="btn btn-ghost" :disabled="applying" @click="$emit('close')">
+      <el-button class="btn btn-ghost" :disabled="applying" @click="$emit('close')">
         关闭
-      </button>
-      <button v-if="recommendations.length" class="btn btn-primary" :disabled="applying" @click="applyAll">
+      </el-button>
+      <el-button v-if="recommendations.length" class="btn btn-primary" :disabled="applying" @click="applyAll" type="primary">
         {{ applying ? '应用中...' : '应用推荐' }}
-      </button>
+      </el-button>
     </div>
   </el-dialog>
 </template>

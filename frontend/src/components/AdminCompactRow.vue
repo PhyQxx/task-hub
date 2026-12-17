@@ -13,9 +13,9 @@
       <span v-if="expanded" class="secondary"><slot name="extra" /></span>
     </component>
     <el-dropdown trigger="click" placement="bottom-end" popper-class="touch-menu">
-      <button class="icon-btn" :aria-label="'更多操作，' + title">
+      <el-button class="icon-btn" :aria-label="'更多操作，' + title">
         <HubIcon name="more" />
-      </button>
+      </el-button>
       <template #dropdown>
         <el-dropdown-menu>
           <el-dropdown-item @click="expanded = !expanded">

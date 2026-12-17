@@ -6,39 +6,38 @@
           <HubIcon name="search" />
         </template>
       </el-input>
-      <button v-if="!viewer" class="btn btn-primary" @click="openTask()">
+      <el-button v-if="!viewer" class="btn btn-primary" @click="openTask()" type="primary">
         <HubIcon name="add" />新建任务
-      </button>
+      </el-button>
     </Teleport>
     <div class="gantt-tools">
-      <div class="segmented">
-        <button :aria-pressed="dimension === 'status'" @click="dimension = 'status'">
-          按状态
-        </button>
-        <button :aria-pressed="dimension === 'member'" @click="dimension = 'member'">
-          按成员
-        </button>
-      </div>
+      <el-segmented
+        v-model="dimension"
+        class="mac-segmented"
+        size="small"
+        aria-label="看板分组"
+        :options="[{ label: '按状态', value: 'status' }, { label: '按成员', value: 'member' }]"
+      />
       <FilterSelect ref="assigneeSelect" v-model="filterAssignee" label="负责人" placeholder="负责人" clearable size="small" style="width: 124px">
         <el-option v-for="m in memberStore.members" :key="m.memberId" :label="m.nickname" :value="m.memberId" />
       </FilterSelect>
       <span class="spacer" />
       <span v-if="viewer" class="muted">只读</span>
-      <button class="icon-btn" aria-label="任务统计" title="任务统计" :aria-expanded="stats" @click="stats = !stats">
+      <el-button class="icon-btn" aria-label="任务统计" title="任务统计" :aria-expanded="stats" @click="stats = !stats">
         <HubIcon name="chart" />
-      </button>
+      </el-button>
     </div>
     <StatsBar v-if="stats" />
     <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{{ filteredTasks.length }} 项</span>
     <!-- 空态仅作为看板上方的一行提示，四列始终渲染，保持结构与拖入能力 -->
     <div v-if="!taskStore.loading && !taskStore.error && !filteredTasks.length" class="board-notice" role="status">
       {{ filterKeyword || filterAssignee ? '没有匹配的任务' : '还没有任务' }}
-      <button v-if="filterKeyword" class="btn" @click="clearSearch">
+      <el-button v-if="filterKeyword" class="btn" @click="clearSearch">
         清空搜索
-      </button>
-      <button v-if="filterAssignee" class="btn" @click="clearAssignee">
+      </el-button>
+      <el-button v-if="filterAssignee" class="btn" @click="clearAssignee">
         清除筛选
-      </button>
+      </el-button>
     </div>
     <SkeletonBoard v-if="taskStore.loading && !taskStore.tasks.length" type="kanban" :cols="columns.length" />
     <div
@@ -77,14 +76,13 @@
             @dragstart="onDragStart(task, col.key)"
             @dragend="onDragEnd"
           >
-            <label v-if="canEditTask(task)" class="card-selection" @click.stop @dragstart.prevent.stop>
-              <input
-                type="checkbox"
+            <div v-if="canEditTask(task)" class="card-selection" @click.stop @dragstart.prevent.stop>
+              <el-checkbox
                 :aria-label="'批量选择 ' + task.title"
-                :checked="selectedTasks.has(String(task.taskId || task.id))"
+                :model-value="selectedTasks.has(String(task.taskId || task.id))"
                 @change="toggleSelect(task)"
-              >
-            </label>
+              />
+            </div>
             <button
               class="card-content"
               :title="task.title"
@@ -124,24 +122,24 @@
       <div v-if="selectedTasks.size > 0" class="batch-floating-bar">
         <span class="selection-count">已选择 {{ selectedTasks.size }}</span>
         <div class="bar-sep" />
-        <button class="btn btn-ghost" @click="showBatchStatus = true">
+        <el-button class="btn btn-ghost" @click="showBatchStatus = true">
           更新状态
-        </button>
-        <button class="btn btn-ghost" @click="showBatchAssign = true">
+        </el-button>
+        <el-button class="btn btn-ghost" @click="showBatchAssign = true">
           指派负责人
-        </button>
-        <button
+        </el-button>
+        <el-button
           v-if="isAdmin"
           :disabled="batchLoading"
           class="btn btn-ghost text-danger"
           @click="handleBatchDelete"
         >
           删除
-        </button>
+        </el-button>
         <div class="bar-sep" />
-        <button class="btn btn-primary btn-sm" @click="selectedTasks.clear()">
+        <el-button class="btn btn-primary btn-sm" @click="selectedTasks.clear()" type="primary">
           取消
-        </button>
+        </el-button>
       </div>
     </Transition>
 

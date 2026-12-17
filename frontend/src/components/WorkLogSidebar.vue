@@ -5,9 +5,9 @@
         <span class="header-icon">📝</span>
         <span class="header-title">任务日志</span>
       </div>
-      <button class="icon-btn" @click="$emit('close')">
+      <el-button class="icon-btn" @click="$emit('close')">
         ✕
-      </button>
+      </el-button>
     </div>
 
     <div v-if="!taskId" class="empty-ctx">

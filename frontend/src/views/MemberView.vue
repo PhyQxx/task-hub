@@ -8,9 +8,9 @@
       </el-input>
     </Teleport>
     <div v-if="loadError" class="alert" role="alert">
-      成员加载失败 <button @click="loadMembers">
+      成员加载失败 <el-button @click="loadMembers" link type="primary">
         重试
-      </button>
+      </el-button>
     </div>
 
     <div v-if="memberStore?.roles?.length" class="role-guide">

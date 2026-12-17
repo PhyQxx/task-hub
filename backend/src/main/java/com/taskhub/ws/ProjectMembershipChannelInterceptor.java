@@ -1,65 +1,94 @@
 package com.taskhub.ws;
 
-import com.taskhub.config.JwtAuthenticationFilter;
+import com.taskhub.config.JwtAuthenticationFilter.LoginUser;
+import com.taskhub.mapper.MemberMapper;
 import com.taskhub.mapper.ProjectMemberMapper;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.event.EventListener;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.messaging.support.MessageHeaderAccessor;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 
-/**
- * 校验 WebSocket STOMP 订阅请求：用户必须登录，且是目标项目组成员。
- * 仅拦截 /topic/project/{projectId} 的 SUBSCRIBE 命令。
- */
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** Authenticate project subscriptions and re-check live membership before delivering project events. */
 @Component
-@RequiredArgsConstructor
-@Slf4j
 public class ProjectMembershipChannelInterceptor implements ChannelInterceptor {
+    private static final String TOPIC = "/topic/project/";
+    private static final String SUBSCRIBE_PING = "/app/ws/subscribe/";
+    private final MemberMapper members;
+    private final ProjectMemberMapper memberships;
+    private final Map<String, String> memberBySession = new ConcurrentHashMap<>();
 
-    private final ProjectMemberMapper projectMemberMapper;
+    public ProjectMembershipChannelInterceptor(MemberMapper members, ProjectMemberMapper memberships) {
+        this.members = members;
+        this.memberships = memberships;
+    }
 
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
-        StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
-        if (accessor == null || accessor.getCommand() != StompCommand.SUBSCRIBE) {
+        var frame = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
+        if (frame == null) return message;
+        String sessionId = frame.getSessionId();
+        if (frame.getCommand() == StompCommand.CONNECT || frame.getCommand() == StompCommand.STOMP) {
+            if (sessionId != null && frame.getUser() instanceof Authentication auth && auth.isAuthenticated()
+                    && auth.getPrincipal() instanceof LoginUser user) {
+                memberBySession.put(sessionId, user.memberId());
+            }
             return message;
         }
-
-        String destination = accessor.getDestination();
+        if (frame.getCommand() == StompCommand.DISCONNECT) {
+            if (sessionId != null) memberBySession.remove(sessionId);
+            return message;
+        }
+        String destination = frame.getDestination();
         if (destination == null) return message;
-
-        // 仅校验 /topic/project/{projectId} 格式
-        if (!destination.startsWith("/topic/project/")) {
-            return message;
+        if (frame.getCommand() == StompCommand.SEND && (destination.startsWith("/topic/") || destination.startsWith("/queue/"))) {
+            throw new IllegalArgumentException("不允许客户端直接发布系统通知");
         }
-
-        String projectId = destination.substring("/topic/project/".length());
-        if (projectId.isEmpty()) {
-            log.warn("WebSocket subscribe to empty projectId, rejecting");
-            throw new IllegalArgumentException("projectId cannot be empty");
+        if ((frame.getCommand() == StompCommand.SUBSCRIBE && destination.startsWith(TOPIC))
+                || (frame.getCommand() == StompCommand.SEND && destination.startsWith(SUBSCRIBE_PING))) {
+            String prefix = frame.getCommand() == StompCommand.SUBSCRIBE ? TOPIC : SUBSCRIBE_PING;
+            if (!mayReceive(sessionId, destination.substring(prefix.length()))) {
+                throw new IllegalArgumentException("无权订阅该项目的实时通知");
+            }
         }
-
-        // 提取当前登录用户
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !(auth.getPrincipal() instanceof JwtAuthenticationFilter.LoginUser loginUser)) {
-            log.warn("Unauthenticated WebSocket subscribe attempt to project {}", projectId);
-            throw new IllegalStateException("Not authenticated");
-        }
-
-        // 校验项目成员身份
-        if (!projectMemberMapper.existsMember(projectId, loginUser.memberId())) {
-            log.warn("User {} attempted to subscribe to project {} without membership", loginUser.memberId(), projectId);
-            throw new IllegalArgumentException("你不是该项目成员，无权订阅");
-        }
-
-        log.debug("User {} subscribed to project {}", loginUser.memberId(), projectId);
         return message;
+    }
+
+    public ChannelInterceptor outbound() {
+        return new ChannelInterceptor() {
+            @Override
+            public Message<?> preSend(Message<?> message, MessageChannel channel) {
+                var headers = message.getHeaders();
+                String destination = SimpMessageHeaderAccessor.getDestination(headers);
+                if (SimpMessageHeaderAccessor.getMessageType(headers) != SimpMessageType.MESSAGE
+                        || destination == null || !destination.startsWith(TOPIC)) return message;
+                return mayReceive(SimpMessageHeaderAccessor.getSessionId(headers), destination.substring(TOPIC.length()))
+                        ? message : null;
+            }
+        };
+    }
+
+    @EventListener
+    public void onDisconnect(SessionDisconnectEvent event) {
+        memberBySession.remove(event.getSessionId());
+    }
+
+    private boolean mayReceive(String sessionId, String projectId) {
+        if (sessionId == null || !projectId.matches("[A-Za-z0-9_-]{1,64}")) return false;
+        String memberId = memberBySession.get(sessionId);
+        if (memberId == null) return false;
+        var member = members.findByMemberId(memberId);
+        if (member == null || !Integer.valueOf(1).equals(member.getIsActive())) return false;
+        return "admin".equalsIgnoreCase(member.getRole()) || memberships.existsMember(projectId, memberId);
     }
 }

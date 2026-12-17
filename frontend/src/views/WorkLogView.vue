@@ -1,14 +1,14 @@
 <template>
   <div class="worklog-view">
     <Teleport to="#tools">
-      <button class="btn btn-ghost" @click="exportCsv">
+      <el-button class="btn btn-ghost" @click="exportCsv">
         <HubIcon name="export" />导出报告
-      </button>
+      </el-button>
     </Teleport>
     <div v-if="loadError" class="alert" role="alert">
-      日志加载失败 <button @click="fetchLogs">
+      日志加载失败 <el-button @click="fetchLogs" link type="primary">
         重试
-      </button>
+      </el-button>
     </div>
 
     <div class="worklog-content">
@@ -46,6 +46,44 @@
               </el-form-item>
             </div>
 
+            <div v-if="canDraft" class="draft-actions">
+              <el-button :loading="draftLoading" :disabled="saving || !logDate" @click="generateDraft">
+                生成日志草稿
+              </el-button>
+              <span>先预览，不会自动提交</span>
+            </div>
+            <el-alert v-if="draftError" :title="draftError" type="warning" :closable="false" show-icon />
+            <section v-if="draft" class="draft-preview" aria-label="日志草稿预览">
+              <div class="draft-heading">
+                <strong>日志草稿</strong>
+                <el-tag size="small" type="info">{{ draft.mode === 'model' ? '模型整理' : draft.mode === 'no_data' ? '无记录' : '规则草稿' }}</el-tag>
+                <el-button link @click="clearDraft">关闭预览</el-button>
+              </div>
+              <p v-if="draft.mode === 'no_data'" role="status">没有找到你在这个项目和日期的可用记录，不生成推测内容。</p>
+              <template v-else>
+                <p>请核对内容。已有文字不会被覆盖，填入后仍要手动提交。</p>
+                <div v-for="field in draftPreviewFields" :key="field.key" class="draft-field">
+                  <strong>{{ field.label }}</strong>
+                  <p>{{ field.text }}</p>
+                  <el-button
+                    v-if="!logForm[field.key].trim()"
+                    link
+                    type="primary"
+                    :disabled="saving"
+                    @click="insertDraftField(field.key, field.text)"
+                  >
+                    填入{{ field.label }}
+                  </el-button>
+                  <span v-else>已有内容，未覆盖</span>
+                </div>
+                <p v-if="!draftPreviewFields.length">没有生成可填入的内容。</p>
+                <details v-if="draft.sources.length">
+                  <summary>依据（{{ draft.sources.length }} 条）</summary>
+                  <ul><li v-for="(source, index) in draft.sources" :key="index">{{ source.label }}</li></ul>
+                </details>
+              </template>
+            </section>
+
             <el-form-item label="今日进展" required>
               <el-input v-model="logForm.todayProgress" type="textarea" :rows="3" placeholder="完成了哪些具体工作？" />
             </el-form-item>
@@ -59,12 +97,12 @@
             </el-form-item>
 
             <div class="form-actions">
-              <button :disabled="saving" class="btn btn-ghost" @click="handleReset">
+              <el-button :disabled="saving" class="btn btn-ghost" @click="handleReset">
                 重置
-              </button>
-              <button class="btn btn-primary" :disabled="saving" @click="handleSaveLog">
+              </el-button>
+              <el-button class="btn btn-primary" :disabled="saving" @click="handleSaveLog" type="primary">
                 {{ saving ? '保存中...' : '提交日志' }}
-              </button>
+              </el-button>
             </div>
           </el-form>
         </div>
@@ -120,9 +158,9 @@
                 <span class="log-date">{{ log.date || log.logDate }}</span>
                 <span v-if="log.taskId" class="task-badge">{{ getTaskTitle(log.taskId) }}</span>
               </div>
-              <button class="icon-btn" :disabled="saving" aria-label="填入日志" @click="handleEdit(log)">
+              <el-button class="icon-btn" :disabled="saving" aria-label="填入日志" @click="handleEdit(log)">
                 <HubIcon name="edit" />
-              </button>
+              </el-button>
             </div>
 
             <div class="log-item-body">
@@ -153,10 +191,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
-import { useProjectStore, useTaskStore } from '@/stores'
+import { ref, computed, watch, onBeforeUnmount, onMounted } from 'vue'
+import { useAuthStore, useProjectStore, useTaskStore } from '@/stores'
 import type { WorkLog } from '@/types'
 import { workLogApi } from '@/api'
+import { aiApi, aiErrorText, type WorkLogDraft } from '@/api/ai'
+import { useAiCapabilities } from '@/composables/useAiCapabilities'
 import { ElMessage } from 'element-plus'
 import dayjs from 'dayjs'
 
@@ -176,6 +216,75 @@ const logForm = ref({
   tomorrowPlan: '',
   blockers: '',
 })
+
+const auth = useAuthStore()
+const aiCapabilities = useAiCapabilities()
+const canDraft = computed(() => {
+  const id = projectStore.currentProjectId
+  return aiCapabilities.value.workLogDraft && !!id && auth.canEditProjectById(id, id)
+})
+const draft = ref<WorkLogDraft>()
+const draftLoading = ref(false)
+const draftError = ref('')
+let generation: AbortController | undefined
+type DraftField = 'todayProgress' | 'tomorrowPlan' | 'blockers'
+const draftPreviewFields = computed(() => {
+  if (!draft.value) return []
+  const items: { key: DraftField; label: string; text: string }[] = [
+    { key: 'todayProgress', label: '今日进展', text: draft.value.todayDone },
+    { key: 'tomorrowPlan', label: '明日计划', text: draft.value.tomorrowPlan },
+    { key: 'blockers', label: '风险与阻碍', text: draft.value.blockedReason },
+  ]
+  return items.filter((item) => item.text)
+})
+
+function clearDraft() {
+  generation?.abort()
+  generation = undefined
+  draft.value = undefined
+  draftError.value = ''
+  draftLoading.value = false
+}
+
+async function generateDraft() {
+  if (!canDraft.value || draftLoading.value || saving.value || !logDate.value) return
+  clearDraft()
+  const controller = new AbortController()
+  generation = controller
+  draftLoading.value = true
+  try {
+    const { data } = await aiApi.workLogDraft({
+      projectId: projectStore.currentProjectId,
+      taskId: logForm.value.taskId || undefined,
+      logDate: logDate.value,
+    }, controller.signal)
+    if (generation !== controller) return
+    if (!data || !['model', 'rules', 'no_data'].includes(data.mode) ||
+      [data.todayDone, data.tomorrowPlan, data.blockedReason].some((text) => typeof text !== 'string') ||
+      !Array.isArray(data.sources)) throw new Error('Invalid draft')
+    draft.value = data
+  } catch (err) {
+    if (generation === controller) draftError.value = aiErrorText(err, '草稿生成失败，可以继续手动填写。')
+  } finally {
+    if (generation === controller) {
+      draftLoading.value = false
+      generation = undefined
+    }
+  }
+}
+
+function insertDraftField(field: DraftField, value: string) {
+  if (canDraft.value && draft.value && !saving.value && !logForm.value[field].trim()) {
+    logForm.value[field] = value
+  }
+}
+
+watch(
+  () => [projectStore.currentProjectId, auth.memberId, auth.isLoggedIn, logDate.value, logForm.value.taskId, canDraft.value],
+  clearDraft,
+  { flush: 'sync' },
+)
+onBeforeUnmount(clearDraft)
 
 function getTaskTitle(taskId: string) {
   return (
@@ -230,12 +339,14 @@ async function handleSaveLog() {
 }
 
 function handleReset() {
+  clearDraft()
   logForm.value = { taskId: '', todayProgress: '', tomorrowPlan: '', blockers: '' }
   logDate.value = dayjs().format('YYYY-MM-DD')
 }
 
 function handleEdit(log: WorkLog) {
   if (Object.values(logForm.value).some(Boolean) && !confirm('用这条日志覆盖正在填写的内容？')) return
+  clearDraft()
   logForm.value = {
     taskId: String(log.taskId || ''),
     todayProgress: log.todayDone || '',
@@ -285,3 +396,14 @@ watch(
   },
 )
 </script>
+
+<style scoped>
+.draft-actions, .draft-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.draft-actions { margin: 0 0 12px; }
+.draft-actions span, .draft-preview > p, .draft-field > span { color: var(--text-secondary); font-size: 12px; }
+.draft-preview { display: grid; gap: 9px; padding: 12px; margin: 0 0 14px; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; }
+.draft-heading > .el-button { margin-left: auto; }
+.draft-field { border-top: 1px solid var(--border); padding: 7px 0 0; }
+.draft-field p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.draft-preview details ul { padding: 6px 0 0 18px; overflow-wrap: anywhere; }
+</style>

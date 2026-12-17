@@ -1236,3 +1236,13 @@ html:root.dark {
   overflow: hidden;
   white-space: nowrap;
 }
+
+/* Keep compact actions aligned when rendered by Element Plus. */
+.el-button:is(.btn, .icon-btn) + .el-button:is(.btn, .icon-btn) {
+  margin-left: 0;
+}
+.el-button:is(.btn, .icon-btn) > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}

@@ -15,9 +15,9 @@
       </div>
     </Teleport>
     <div v-if="loadError" class="alert" role="alert">
-      任务加载失败 <button @click="fetchTasks">
+      任务加载失败 <el-button @click="fetchTasks" link type="primary">
         重试
-      </button>
+      </el-button>
     </div>
 
     <div class="card table-card">

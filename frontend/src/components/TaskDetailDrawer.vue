@@ -190,12 +190,12 @@
       </div>
 
       <div v-else class="empty-state" role="alert">
-        {{ denied ? '无权查看此任务' : '无法加载任务' }}<button v-if="!denied" class="btn" @click="loadTask">
+        {{ denied ? '无权查看此任务' : '无法加载任务' }}<el-button v-if="!denied" class="btn" @click="loadTask">
           重试
-        </button>
+        </el-button>
       </div>
       <footer v-if="task && !readonly && !loading" class="drawer-footer">
-        <button
+        <el-button
           v-if="isAdmin"
           :disabled="saving"
           class="icon-btn text-danger"
@@ -204,16 +204,16 @@
           @click="handleDelete"
         >
           <HubIcon name="trash" />
-        </button>
+        </el-button>
         <span role="status" :class="{ 'text-danger': saveError }">{{
           saving ? '保存中…' : saveError ? '保存失败，已保留修改' : dirty ? '未保存' : manual ? '' : '已同步'
         }}</span>
-        <button v-if="manual" class="btn" :disabled="saving" @click="close">
+        <el-button v-if="manual" class="btn" :disabled="saving" @click="close">
           取消
-        </button>
-        <button v-if="manual || saveError" class="btn btn-primary" :disabled="saving || !dirty" @click="save">
+        </el-button>
+        <el-button v-if="manual || saveError" class="btn btn-primary" :disabled="saving || !dirty" @click="save" type="primary">
           {{ saveError ? '重试' : '保存' }}
-        </button>
+        </el-button>
       </footer>
     </aside>
   </div>
@@ -229,7 +229,7 @@ import { canDeleteTask, canEditProjectRole, getEditableProjects } from '@/utils/
 import { ElMessage } from 'element-plus'
 import { following } from '@/composables/useTaskSelection'
 import TaskComments from './TaskComments.vue'
-const props = defineProps<{ visible: boolean; taskId: string | null; manual?: boolean; source?: string }>()
+const props = defineProps<{ visible: boolean; taskId: string | null; manual?: boolean; source?: string; noticeProjectId?: string }>()
 const emit = defineEmits(['update:visible', 'updated', 'deleted'])
 const auth = useAuthStore(),
   projects = useProjectStore(),
@@ -297,16 +297,33 @@ async function loadTask() {
   task.value = null
   saveError.value = false
   try {
-    const t = tasks.tasks.find((t) => String(t.taskId || t.id) === id) || (await taskApi.get(id!)).data
+    const noticeProject = props.noticeProjectId
+    const noticeRole = noticeProject
+      ? auth.role === 'admin'
+        ? 'owner'
+        : (await permissionApi.getMyRole(noticeProject)).data
+      : undefined
+    if (request !== generation) return
+    if (noticeProject && !['owner', 'member', 'viewer'].includes(noticeRole || '')) {
+      denied.value = true
+      return
+    }
+    const cached = noticeProject ? undefined : tasks.tasks.find((t) => String(t.taskId || t.id) === id)
+    const t = cached || (await taskApi.get(id!)).data
     if (!t || request !== generation) return
+    if (noticeProject && String(t.projectId) !== noticeProject) {
+      denied.value = true
+      return
+    }
     const role =
-      auth.role === 'admin'
+      noticeRole ??
+      (auth.role === 'admin'
         ? 'owner'
         : auth.projectRoles[t.projectId]
           ? auth.projectRoles[t.projectId]
           : t.projectId === projects.currentProjectId && auth.projectRole
             ? auth.projectRole
-            : (await permissionApi.getMyRole(t.projectId)).data
+            : (await permissionApi.getMyRole(t.projectId)).data)
     if (request !== generation) return
     readonly.value = !canEditProjectRole(auth.role, role)
     populate(t)

@@ -6,9 +6,9 @@
       </el-button>
     </Teleport>
     <div v-if="loadError" class="alert" role="alert">
-      成员加载失败 <button @click="fetchAll">
+      成员加载失败 <el-button @click="fetchAll" link type="primary">
         重试
-      </button>
+      </el-button>
     </div>
 
     <div class="card table-card">

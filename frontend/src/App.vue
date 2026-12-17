@@ -1,66 +1,132 @@
 <template>
   <LoginView v-if="!authStore.isLoggedIn" />
   <div v-else class="app-layout">
-    <Navigation v-if="!narrow && !collapsed" @close="toggleNav" @edit="editProject" @choose="selectProject" />
-    <el-drawer
-      v-model="mobileNav"
-      direction="ltr"
-      size="min(264px, 100vw - 48px)"
-      :with-header="false"
-      class="nav-drawer"
-      title="导航"
-    >
-      <Navigation
-        @close="mobileNav = false"
-        @navigate="mobileNav = false"
-        @edit="editProject"
-        @choose="selectProject"
-      />
-    </el-drawer>
-    <main class="main" @keydown="moveFocus">
-      <header class="toolbar">
-        <button v-if="collapsed || narrow" class="icon-btn" aria-label="打开导航" title="打开导航" @click="toggleNav">
-          <HubIcon name="sidebar" :size="19" />
-        </button>
-        <div class="view-heading">
-          <h1 id="page-title" tabindex="-1">
-            {{ pages.find((p) => p.path === route.path)?.label }}
-          </h1>
-          <span
-            v-if="!route.path.startsWith('/admin') && route.name !== 'member'"
-            class="context"
-            :title="projectStore.currentProject?.name"
-          >{{ projectStore.currentProject?.name || '所有项目' }}</span>
+    <main class="main mac-workspace" @keydown="moveFocus">
+      <header class="mac-titlebar">
+        <div class="mac-brand">
+          <span><HubIcon name="logo" :size="20" /></span><strong>任务舱</strong>
         </div>
-        <div id="tools" />
-        <button class="icon-btn" aria-label="命令面板" title="命令面板 ⌘ K" @click="palette?.open()">
-          <HubIcon name="command" /><kbd>K</kbd>
-        </button>
+        <div class="mac-breadcrumb" aria-label="当前页面">
+          <span>{{ route.path.startsWith('/admin') ? '系统管理' : '工作区' }}</span
+          ><span aria-hidden="true">›</span>
+          <h1 id="page-title" tabindex="-1">{{ pages.find((p) => p.path === route.path)?.label }}</h1>
+        </div>
+        <div class="mac-utilities">
+          <el-button class="icon-btn" aria-label="命令面板" title="命令面板 ⌘ K" @click="palette?.open()">
+            <HubIcon name="search" /><kbd>⌘K</kbd>
+          </el-button>
+          <el-dropdown v-if="canDecompose || canAskProject" trigger="click">
+            <el-button class="icon-btn" aria-label="项目 AI" title="项目 AI"><HubIcon name="magic" /></el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-if="canDecompose" @click="openAi('decompose')">自然语言建单</el-dropdown-item>
+                <el-dropdown-item v-if="canAskProject" @click="openAi('copilot')">项目助手</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <NotificationBell />
+          <el-button class="icon-btn" aria-label="切换外观" @click="uiStore.toggleTheme">
+            <HubIcon :name="uiStore.theme" />
+          </el-button>
+          <el-dropdown trigger="click">
+            <el-button class="icon-btn" aria-label="账号菜单">
+              <el-avatar :size="24">{{ authStore.nickname?.slice(0, 1) }}</el-avatar>
+            </el-button>
+            <template #dropdown
+              ><el-dropdown-menu
+                ><el-dropdown-item @click="authStore.logout()">退出登录</el-dropdown-item></el-dropdown-menu
+              ></template
+            >
+          </el-dropdown>
+        </div>
       </header>
+      <div class="mac-navigation">
+        <nav aria-label="工作区视图">
+          <router-link v-for="p in pages.slice(0, 6)" :key="p.path" :to="p.path"
+            ><HubIcon :name="p.icon" />{{ p.label }}</router-link
+          >
+        </nav>
+        <div class="mac-scope">
+          <FilterSelect
+            class="mac-project-select"
+            :empty-values="[null, undefined]"
+            label="切换项目"
+            size="small"
+            filterable
+            :model-value="projectStore.currentProjectId"
+            @update:model-value="selectProject"
+          >
+            <el-option label="全部项目" value="" />
+            <el-option v-for="p in projectStore.projects" :key="p.projectId" :label="p.name" :value="p.projectId" />
+          </FilterSelect>
+          <FilterSelect
+            class="mac-task-select"
+            :empty-values="[null, undefined]"
+            label="快捷筛选"
+            size="small"
+            :model-value="ganttStore.taskFilter"
+            @update:model-value="quickFilter"
+          >
+            <el-option label="全部任务" value="" />
+            <el-option label="我的任务" value="mine" />
+            <el-option label="今日到期" value="today" />
+            <el-option label="已阻塞" value="blocked" />
+            <el-option label="我负责的" value="owner" />
+          </FilterSelect>
+          <el-dropdown v-if="isAdmin" trigger="click">
+            <el-button class="btn"><HubIcon name="shield" />系统管理</el-button>
+            <template #dropdown
+              ><el-dropdown-menu>
+                <el-dropdown-item v-for="p in pages.slice(6)" :key="p.path" @click="router.push(p.path)">{{
+                  p.label
+                }}</el-dropdown-item>
+                <el-dropdown-item divided @click="openCreateProject">新建项目</el-dropdown-item>
+                <el-dropdown-item
+                  v-if="projectStore.currentProject"
+                  @click="openEditProject(projectStore.currentProject)"
+                  >编辑当前项目</el-dropdown-item
+                >
+              </el-dropdown-menu></template
+            >
+          </el-dropdown>
+        </div>
+      </div>
+      <div class="toolbar mac-route-tools"><div id="tools" /></div>
       <div v-if="!ready" class="empty-state" role="status">
-        <template v-if="failed">
-          工作区加载失败<button class="btn" @click="initialize">
-            重试
-          </button>
-        </template>
+        <template v-if="failed"> 工作区加载失败<el-button class="btn" @click="initialize">重试</el-button> </template>
         <span v-else>正在加载工作区…</span>
       </div>
       <template v-else>
         <div v-if="taskStore.error && !route.path.startsWith('/admin')" class="alert" role="alert">
-          {{ taskStore.error }} <button @click="onTaskUpdated">
-            重试
-          </button>
+          {{ taskStore.error }} <el-button @click="onTaskUpdated" link type="primary">重试</el-button>
         </div>
         <router-view />
       </template>
     </main>
-    <CommandPalette ref="palette" :readonly="viewer" @refresh="refresh" />
+    <CommandPalette
+      ref="palette"
+      :readonly="viewer"
+      :can-decompose="canDecompose"
+      :can-ask-project="canAskProject"
+      @refresh="refresh"
+      @open-ai="openAi"
+    />
+    <AiWorkspaceDialog
+      v-if="aiFeature"
+      v-model:visible="showAi"
+      :feature="aiFeature"
+      :project-id="projectStore.currentProjectId"
+      :project-name="projectStore.currentProject?.name || '当前项目'"
+      :initial-prompt="aiPrompt"
+      @applied="onTaskUpdated"
+    />
     <TaskDetailDrawer
       ref="inspector"
       v-model:visible="showDrawer"
       :source="pages.find((p) => p.path === route.path)?.label"
       :manual="manual"
       :task-id="selectedTaskId"
+      :notice-project-id="noticeProjectId"
       @updated="onTaskUpdated"
       @deleted="onTaskUpdated"
     />
@@ -76,90 +142,87 @@
     >
       <div class="modal-field">
         <label class="form-label" for="field-所属项目">所属项目</label>
-        <select id="field-所属项目" v-model="taskForm.projectId" class="form-input">
-          <option v-for="p in editableProjects" :key="p.projectId" :value="p.projectId">
-            {{ p.name }}
-          </option>
-        </select>
+        <FilterSelect id="field-所属项目" v-model="taskForm.projectId" label="所属项目" filterable>
+          <el-option v-for="p in editableProjects" :key="p.projectId" :label="p.name" :value="p.projectId" />
+        </FilterSelect>
       </div>
       <div class="modal-field">
         <label class="form-label" for="field-任务名称">任务名称</label>
-        <input
+        <el-input
           id="field-任务名称"
           ref="taskTitle"
           v-model="taskForm.title"
-          class="form-input"
           placeholder="请输入任务名称"
-        >
+        />
       </div>
       <div class="form-row">
         <div class="modal-field">
           <label class="form-label" for="field-负责人">负责人</label>
-          <select id="field-负责人" v-model="taskForm.assigneeId" class="form-input">
-            <option value="">
-              未分配
-            </option>
-            <option v-for="m in memberStore.members" :key="m.memberId" :value="m.memberId">
-              {{ m.nickname }}
-            </option>
-          </select>
+          <FilterSelect id="field-负责人" :empty-values="[null, undefined]" v-model="taskForm.assigneeId" label="负责人" filterable>
+            <el-option label="未分配" value="" />
+            <el-option v-for="m in memberStore.members" :key="m.memberId" :label="m.nickname" :value="m.memberId" />
+          </FilterSelect>
         </div>
         <div class="modal-field">
           <label class="form-label" for="field-优先级">优先级</label>
-          <select id="field-优先级" v-model="taskForm.priority" class="form-input">
-            <option value="LOW">
-              低
-            </option>
-            <option value="MEDIUM">
-              中
-            </option>
-            <option value="HIGH">
-              高
-            </option>
-            <option value="URGENT">
-              紧急
-            </option>
-          </select>
+          <FilterSelect id="field-优先级" v-model="taskForm.priority" label="优先级">
+            <el-option label="低" value="LOW" />
+            <el-option label="中" value="MEDIUM" />
+            <el-option label="高" value="HIGH" />
+            <el-option label="紧急" value="URGENT" />
+          </FilterSelect>
         </div>
       </div>
       <div class="form-row-3">
         <div class="modal-field">
           <label class="form-label" for="field-开始日期">开始日期</label>
-          <input id="field-开始日期" v-model="taskForm.startDate" class="form-input" type="date" @change="setEnd">
+          <el-date-picker
+            id="field-开始日期"
+            v-model="taskForm.startDate"
+            type="date"
+            value-format="YYYY-MM-DD"
+            value-on-clear=""
+            class="app-form-control"
+            @change="setEnd"
+          />
         </div>
         <div class="modal-field">
           <label class="form-label" for="field-工期（天）">工期（天）</label>
-          <input
+          <el-input-number
             id="field-工期（天）"
             v-model="taskForm.days"
-            class="form-input"
-            type="number"
-            min="1"
+            class="app-form-control"
+            :min="1"
+            :precision="0"
+            controls-position="right"
             @change="setEnd"
-          >
+          />
         </div>
         <div class="modal-field">
           <label class="form-label" for="field-截止日期">截止日期</label>
-          <input id="field-截止日期" v-model="taskForm.endDate" class="form-input" type="date">
+          <el-date-picker
+            id="field-截止日期"
+            v-model="taskForm.endDate"
+            type="date"
+            value-format="YYYY-MM-DD"
+            value-on-clear=""
+            class="app-form-control"
+          />
         </div>
       </div>
       <div class="modal-field">
         <label class="form-label" for="field-描述">描述</label>
-        <textarea
+        <el-input
           id="field-描述"
           v-model="taskForm.description"
-          class="form-textarea"
-          style="height: 80px"
+          type="textarea"
+          :rows="3"
           placeholder="补充任务详情..."
         />
       </div>
       <div class="modal-actions">
-        <button :disabled="busy" class="btn btn-ghost" @click="showCreateTask = false">
-          取消
-        </button>
-        <button :disabled="busy" class="btn btn-primary" @click="handleCreateTask">
-          创建任务
-        </button>
+        <el-button :disabled="busy" class="btn btn-ghost" @click="showCreateTask = false">取消</el-button>
+        <el-button :disabled="busy" class="btn btn-primary" @click="handleCreateTask" type="primary">创建任务</el-button>
       </div>
     </el-dialog>
 
@@ -174,26 +237,25 @@
     >
       <div class="modal-field">
         <label class="form-label" for="field-项目名称">项目名称</label>
-        <input
+        <el-input
           id="field-项目名称"
           ref="projectTitle"
           v-model="projectForm.name"
-          class="form-input"
           placeholder="请输入项目名称"
-        >
+        />
       </div>
       <div class="modal-field">
         <label class="form-label" for="project-desc">描述</label>
-        <textarea
+        <el-input
           id="project-desc"
           v-model="projectForm.description"
-          class="form-textarea"
-          style="height: 80px"
+          type="textarea"
+          :rows="3"
           placeholder="项目描述..."
         />
       </div>
       <div class="modal-actions">
-        <button
+        <el-button
           v-if="editingProject && isAdmin"
           :disabled="busy"
           class="btn btn-danger"
@@ -201,17 +263,15 @@
           @click="handleDeleteProject"
         >
           删除项目
-        </button>
-        <button :disabled="busy" class="btn btn-ghost" @click="closeProjectModal">
-          取消
-        </button>
-        <button
+        </el-button>
+        <el-button :disabled="busy" class="btn btn-ghost" @click="closeProjectModal">取消</el-button>
+        <el-button
           :disabled="busy"
           class="btn btn-primary"
           @click="editingProject ? handleUpdateProject() : handleCreateProject()"
-        >
+         type="primary">
           {{ editingProject ? '保存修改' : '立即创建' }}
-        </button>
+        </el-button>
       </div>
     </el-dialog>
   </div>
@@ -220,6 +280,8 @@
 <script setup lang="ts">
 import { confirmRemoval } from '@/composables/confirmRemoval'
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import type { InputInstance } from 'element-plus'
+import FilterSelect from '@/components/FilterSelect.vue'
 import { useRouter, useRoute } from 'vue-router'
 import {
   useProjectStore,
@@ -236,11 +298,13 @@ import { canCreateTaskInScope, getEditableProjects } from '@/utils/permissions'
 import { ElMessage } from 'element-plus'
 import { useWebSocket } from '@/composables/useWebSocket'
 import LoginView from '@/views/LoginView.vue'
-import Navigation from '@/components/Navigation.vue'
+import NotificationBell from '@/components/NotificationBell.vue'
 import { pages } from './navigation'
 import { selected, resetSelection, moveFocus } from '@/composables/useTaskSelection'
 import dayjs from 'dayjs'
 import CommandPalette from '@/components/CommandPalette.vue'
+import AiWorkspaceDialog from '@/components/AiWorkspaceDialog.vue'
+import { useAiCapabilities } from '@/composables/useAiCapabilities'
 import TaskDetailDrawer from '@/components/TaskDetailDrawer.vue'
 
 const router = useRouter()
@@ -258,9 +322,10 @@ const showDrawer = ref(false)
 const manual = ref(false)
 resetSelection()
 const selectedTaskId = ref<string | null>(null)
+const noticeProjectId = ref<string>()
 
-const taskTitle = ref<HTMLInputElement>()
-const projectTitle = ref<HTMLInputElement>()
+const taskTitle = ref<InputInstance>()
+const projectTitle = ref<InputInstance>()
 const showCreateTask = ref(false)
 const showCreateProject = ref(false)
 const editingProject = ref<any>(null)
@@ -302,6 +367,7 @@ function handleGlobalEvents(e: any) {
     }
     if (!inspector.value?.canLeave()) return
     manual.value = !!e.detail.manual
+    noticeProjectId.value = e.detail.noticeProjectId
     selected.value = e.detail.taskId
     selectedTaskId.value = e.detail.taskId
     showDrawer.value = true
@@ -333,7 +399,7 @@ const taskForm = ref({
   assigneeId: '',
   priority: 'MEDIUM',
   startDate: '',
-  days: 5,
+  days: 5 as number | undefined,
   endDate: '',
   description: '',
 })
@@ -391,19 +457,16 @@ async function fetchProjectRole(projectId: string) {
 }
 
 function selectProject(id: string) {
-  mobileNav.value = false
   if (!inspector.value?.canLeave()) return
   showDrawer.value = false
   projectStore.selectProject(id)
   if (route.path.startsWith('/admin')) router.push('/gantt')
 }
 
-function editProject(p: any) {
-  mobileNav.value = false
-  if (p) openEditProject(p)
-  else openCreateProject()
+async function quickFilter(filter: string) {
+  if (!['gantt', 'swimlane'].includes(String(route.name))) await router.push('/gantt')
+  if (['gantt', 'swimlane'].includes(String(route.name))) ganttStore.setTaskFilter(filter)
 }
-
 function openCreateProject() {
   if (!isAdmin.value) return
   editingProject.value = null
@@ -532,27 +595,36 @@ async function handleCreateProject() {
 const inspector = ref<InstanceType<typeof TaskDetailDrawer>>()
 const palette = ref<InstanceType<typeof CommandPalette>>()
 const viewer = computed(() => !canCreateTask.value)
+const workspaceAi = useAiCapabilities()
+const canDecompose = computed(() => {
+  const id = projectStore.currentProjectId
+  return workspaceAi.value.decompose && !!id && (authStore.isAdmin || ['owner', 'member'].includes(authStore.projectRoles[id] || ''))
+})
+const canAskProject = computed(() => {
+  const id = projectStore.currentProjectId
+  return workspaceAi.value.copilot && !!id &&
+    (authStore.isAdmin || ['owner', 'member', 'viewer'].includes(authStore.projectRoles[id] || ''))
+})
+const showAi = ref(false)
+const aiFeature = ref<'decompose' | 'copilot'>()
+const aiPrompt = ref('')
+function openAi(feature: 'decompose' | 'copilot', initialPrompt = '') {
+  if (feature === 'decompose' ? !canDecompose.value : !canAskProject.value) return
+  aiFeature.value = feature
+  aiPrompt.value = initialPrompt
+  showAi.value = true
+}
+watch(() => [projectStore.currentProjectId, authStore.memberId, authStore.isLoggedIn], () => {
+  showAi.value = false
+  aiFeature.value = undefined
+  aiPrompt.value = ''
+}, { flush: 'sync' })
 const busy = ref(false)
 const ready = ref(false)
 const failed = ref(false)
-const media = window.matchMedia('(max-width:879px)')
-const narrow = ref(media.matches)
-const mobileNav = ref(false)
-const collapsed = ref(localStorage.getItem('sidebar') === 'closed')
-function resize() {
-  narrow.value = media.matches
-  mobileNav.value = false
-}
-function toggleNav() {
-  if (narrow.value) mobileNav.value = true
-  else {
-    collapsed.value = !collapsed.value
-    localStorage.setItem('sidebar', collapsed.value ? 'closed' : 'open')
-  }
-}
 function setEnd() {
   const { startDate, days } = taskForm.value
-  if (startDate && days > 0)
+  if (startDate && days !== undefined && days > 0)
     taskForm.value.endDate = dayjs(startDate)
       .add(days - 1, 'day')
       .format('YYYY-MM-DD')
@@ -622,7 +694,6 @@ const removeGuard = router.beforeEach(() => {
 })
 onMounted(async () => {
   uiStore.applyTheme()
-  media.addEventListener('change', resize)
   window.addEventListener('cmd-new-task', handleGlobalEvents)
   window.addEventListener('cmd-open-task', handleGlobalEvents)
   window.addEventListener('projects-updated', handleProjectsUpdated)
@@ -635,7 +706,6 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   removeGuard()
   wsDisconnect()
-  media.removeEventListener('change', resize)
   window.removeEventListener('cmd-new-task', handleGlobalEvents)
   window.removeEventListener('cmd-open-task', handleGlobalEvents)
   window.removeEventListener('projects-updated', handleProjectsUpdated)

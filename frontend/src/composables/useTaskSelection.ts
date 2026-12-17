@@ -3,8 +3,8 @@ import { useProjectStore } from '@/stores'
 
 export const following = ref(false)
 export const selected = ref('')
-export function openDetail(id: string, manual = false) {
-  window.dispatchEvent(new CustomEvent('cmd-open-task', { detail: { taskId: String(id), manual } }))
+export function openDetail(id: string, manual = false, noticeProjectId?: string) {
+  window.dispatchEvent(new CustomEvent('cmd-open-task', { detail: { taskId: String(id), manual, noticeProjectId } }))
 }
 
 // 焦点和批量勾选分离，方向键只在任务主体间移动

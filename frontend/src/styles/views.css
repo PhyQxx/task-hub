@@ -88,12 +88,6 @@
   left: 4px;
   padding: 7px;
 }
-.card-selection input {
-  width: 15px;
-  height: 15px;
-  accent-color: var(--primary);
-  cursor: pointer;
-}
 .card-content .card-title {
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -549,9 +543,6 @@
 }
 .kanban-card .card-selection {
   z-index: 1;
-}
-.card-selection input {
-  display: block;
 }
 .card-selection {
   display: flex;

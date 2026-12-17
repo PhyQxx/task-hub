@@ -1,6 +1,7 @@
 package com.taskhub.config;
 
 import com.taskhub.ws.StompConnectAuthInterceptor;
+import com.taskhub.ws.ProjectMembershipChannelInterceptor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.messaging.simp.config.ChannelRegistration;
@@ -22,8 +23,12 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final StompConnectAuthInterceptor stompConnectAuthInterceptor;
 
-    public WebSocketConfig(StompConnectAuthInterceptor stompConnectAuthInterceptor) {
+    private final ProjectMembershipChannelInterceptor projectMembership;
+
+    public WebSocketConfig(StompConnectAuthInterceptor stompConnectAuthInterceptor,
+                           ProjectMembershipChannelInterceptor projectMembership) {
         this.stompConnectAuthInterceptor = stompConnectAuthInterceptor;
+        this.projectMembership = projectMembership;
     }
 
     @Override
@@ -47,7 +52,12 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
         // CONNECT 必须能确认登录身份（握手已由 SecurityConfig 的 /ws/** authenticated() 拦截）
-        registration.interceptors(stompConnectAuthInterceptor);
+        registration.interceptors(stompConnectAuthInterceptor, projectMembership);
+    }
+
+    @Override
+    public void configureClientOutboundChannel(ChannelRegistration registration) {
+        registration.interceptors(projectMembership.outbound());
     }
 
     /**

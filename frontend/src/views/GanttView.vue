@@ -17,19 +17,16 @@
       >
         <HubIcon name="filter" />
       </button>
-      <button v-if="!viewer" class="btn btn-primary" @click="openCreateTask">
-        <HubIcon name="add" />新建任务
-      </button>
+      <el-button v-if="!viewer" class="btn btn-primary" @click="openCreateTask" type="primary"><HubIcon name="add" />新建任务</el-button>
     </Teleport>
     <div class="gantt-tools">
-      <div class="segmented">
-        <button :aria-pressed="ganttDim === 'task'" @click="ganttDim = 'task'">
-          按任务
-        </button>
-        <button :aria-pressed="ganttDim === 'member'" @click="ganttDim = 'member'">
-          按人
-        </button>
-      </div>
+      <el-segmented
+        v-model="ganttDim"
+        class="mac-segmented"
+        size="small"
+        aria-label="甘特图分组"
+        :options="[{ label: '按任务', value: 'task' }, { label: '按人', value: 'member' }]"
+      />
       <div class="segmented scale-buttons">
         <button
           v-for="scale in timeScales"
@@ -41,9 +38,9 @@
         </button>
       </div>
       <el-dropdown class="compact-actions" trigger="click" popper-class="touch-menu">
-        <button class="btn" :aria-label="'时间刻度，' + scaleLabel">
+        <el-button class="btn" :aria-label="'时间刻度，' + scaleLabel">
           {{ scaleLabel }}<HubIcon name="down" :size="14" />
-        </button>
+        </el-button>
         <template #dropdown>
           <el-dropdown-menu>
             <el-dropdown-item
@@ -60,24 +57,26 @@
       <span v-if="viewer" class="muted">只读</span>
       <span class="spacer" />
       <el-dropdown class="compact-actions" trigger="click" popper-class="touch-menu">
-        <button class="icon-btn" aria-label="更多时间轴操作">
+        <el-button class="icon-btn" aria-label="更多时间轴操作">
           <HubIcon name="more" />
-        </button>
+        </el-button>
         <template #dropdown>
           <el-dropdown-menu>
             <el-dropdown-item v-if="isAdmin" @click="showSmartSchedule = true">
               <HubIcon name="magic" />智能排程
             </el-dropdown-item>
+            <el-dropdown-item v-if="canViewRisk" @click="showRisk = true">项目风险</el-dropdown-item>
             <el-dropdown-item @click="stats = !stats">
               <HubIcon name="chart" />{{ stats ? '收起统计' : '统计与分布' }}
             </el-dropdown-item>
-            <el-dropdown-item @click="reload">
-              <HubIcon name="refresh" />刷新
-            </el-dropdown-item>
+            <el-dropdown-item @click="reload"> <HubIcon name="refresh" />刷新 </el-dropdown-item>
           </el-dropdown-menu>
         </template>
       </el-dropdown>
-      <button
+      <el-button v-if="canViewRisk" class="btn btn-ghost" @click="showRisk = true">
+        项目风险
+      </el-button>
+      <el-button
         v-if="isAdmin"
         class="btn btn-ghost"
         title="智能排程"
@@ -85,8 +84,8 @@
         @click="showSmartSchedule = true"
       >
         <HubIcon name="magic" /><span class="optional">智能排程</span>
-      </button>
-      <button
+      </el-button>
+      <el-button
         class="icon-btn"
         title="统计与分布"
         aria-label="统计与分布"
@@ -94,44 +93,48 @@
         @click="stats = !stats"
       >
         <HubIcon name="chart" />
-      </button>
-      <button class="icon-btn" title="刷新" aria-label="刷新" @click="reload">
+      </el-button>
+      <el-button class="icon-btn" title="刷新" aria-label="刷新" @click="reload">
         <HubIcon name="refresh" />
-      </button>
+      </el-button>
     </div>
     <div v-if="filters" class="filters">
-      <FilterSelect v-model="ganttStore.taskFilter" label="快捷筛选" placeholder="快捷筛选" clearable style="width: 130px">
-        <el-option label="我的任务" value="mine" /><el-option label="今日到期" value="today" /><el-option
-          label="已阻塞"
-          value="blocked"
-        /><el-option label="我负责的" value="owner" />
-      </FilterSelect>
       <FilterSelect v-model="filterStatus" label="状态" placeholder="状态" clearable size="small" style="width: 120px">
         <el-option label="待处理" value="TODO" />
         <el-option label="进行中" value="IN_PROGRESS" />
         <el-option label="已完成" value="DONE" />
         <el-option label="已阻塞" value="BLOCKED" />
       </FilterSelect>
-      <FilterSelect v-model="filterPriority" label="优先级" placeholder="优先级" clearable size="small" style="width: 120px">
+      <FilterSelect
+        v-model="filterPriority"
+        label="优先级"
+        placeholder="优先级"
+        clearable
+        size="small"
+        style="width: 120px"
+      >
         <el-option label="低" value="LOW" />
         <el-option label="中" value="MEDIUM" />
         <el-option label="高" value="HIGH" />
         <el-option label="紧急" value="URGENT" />
       </FilterSelect>
-      <FilterSelect v-model="filterAssignee" label="负责人" placeholder="负责人" clearable size="small" style="width: 140px">
+      <FilterSelect
+        v-model="filterAssignee"
+        label="负责人"
+        placeholder="负责人"
+        clearable
+        size="small"
+        style="width: 140px"
+      >
         <el-option v-for="m in memberStore.members" :key="m.memberId" :label="m.nickname" :value="m.memberId" />
       </FilterSelect>
 
-      <button class="btn" :disabled="!filtering" @click="clearFilters">
-        清除筛选
-      </button>
+      <el-button class="btn" :disabled="!filtering" @click="clearFilters">清除筛选</el-button>
     </div>
     <div v-if="stats" class="summary">
       <StatsBar />
       <div v-if="memberTaskCount.length" class="gantt-dimension">
-        <div class="dimension-title">
-          任务分布
-        </div>
+        <div class="dimension-title">任务分布</div>
         <div class="dimension-bars">
           <div v-for="m in memberTaskCount" :key="m.name" class="dimension-bar-item">
             <span class="dimension-name">{{ m.name }}</span>
@@ -144,9 +147,7 @@
       </div>
     </div>
     <div v-if="ganttStore.error" role="alert" class="alert">
-      {{ ganttStore.error }} <button @click="reload">
-        重试
-      </button>
+      {{ ganttStore.error }} <el-button @click="reload" link type="primary">重试</el-button>
     </div>
     <section v-loading="ganttStore.loading" class="plot" aria-label="甘特图时间轴">
       <div ref="ganttContainer" class="gantt-container" @wheel.capture="scrollTimeline" @focusin="followRow" />
@@ -161,15 +162,9 @@
                 : '还没有任务'
           }}
         </p>
-        <button v-if="filtering" class="btn" @click="clearFilters">
-          清除筛选
-        </button>
-        <button v-if="filterKeyword" class="btn" @click="clearSearch">
-          清空搜索
-        </button>
-        <button v-if="!viewer && !filtering && !filterKeyword" class="btn" @click="openCreateTask">
-          新建任务
-        </button>
+        <el-button v-if="filtering" class="btn" @click="clearFilters">清除筛选</el-button>
+        <el-button v-if="filterKeyword" class="btn" @click="clearSearch">清空搜索</el-button>
+        <el-button v-if="!viewer && !filtering && !filterKeyword" class="btn" @click="openCreateTask">新建任务</el-button>
       </div>
     </section>
     <footer class="plot-caption">
@@ -223,17 +218,27 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button :disabled="creating" @click="showCreateTask = false">
-          取消
-        </el-button>
-        <el-button type="primary" :loading="creating" @click="handleCreateTask">
-          创建
-        </el-button>
+        <el-button :disabled="creating" @click="showCreateTask = false"> 取消 </el-button>
+        <el-button type="primary" :loading="creating" @click="handleCreateTask"> 创建 </el-button>
       </template>
     </el-dialog>
 
+    <ProjectRiskDialog
+      v-if="canViewRisk"
+      v-model:visible="showRisk"
+      :project-id="projectStore.currentProjectId"
+      :project-name="projectStore.currentProject?.name || '当前项目'"
+    />
+
+    <AiScheduleDialog
+      v-if="allowSmartSchedule && aiCapabilities.schedule"
+      v-model:visible="showSmartSchedule"
+      :project-id="projectStore.currentProjectId"
+      :project-name="projectStore.currentProject?.name || ''"
+      @applied="reload"
+    />
     <SmartScheduleModal
-      v-if="allowSmartSchedule"
+      v-else-if="allowSmartSchedule"
       :visible="showSmartSchedule"
       @close="showSmartSchedule = false"
       @applied="reload"
@@ -249,15 +254,13 @@ import 'dhtmlx-gantt/codebase/dhtmlxgantt.css'
 import { useAuthStore, useGanttStore, useMemberStore, useProjectStore, useTaskStore } from '@/stores'
 import { taskApi } from '@/api'
 import { isHandledApiError } from '@/api/sessionGuard'
-import {
-  canCreateTaskInScope,
-  canManageGanttLinks,
-  canSmartSchedule,
-  getEditableProjects,
-} from '@/utils/permissions'
+import { canCreateTaskInScope, canManageGanttLinks, canSmartSchedule, getEditableProjects } from '@/utils/permissions'
 import dayjs from 'dayjs'
 import StatsBar from '@/components/StatsBar.vue'
 import SmartScheduleModal from '@/components/SmartScheduleModal.vue'
+import AiScheduleDialog from '@/components/AiScheduleDialog.vue'
+import ProjectRiskDialog from '@/components/ProjectRiskDialog.vue'
+import { useAiCapabilities } from '@/composables/useAiCapabilities'
 import { ElMessage } from 'element-plus'
 import { openDetail, selected } from '@/composables/useTaskSelection'
 import { formatGanttSubrow } from '@/utils/ganttDate'
@@ -304,6 +307,14 @@ const ganttContainer = ref<HTMLElement>()
 const showCreateTask = ref(false)
 
 const showSmartSchedule = ref(false)
+const showRisk = ref(false)
+const aiCapabilities = useAiCapabilities()
+const canViewRisk = computed(() => {
+  const id = projectStore.currentProjectId
+  const role = authStore.projectRoles[id] || authStore.projectRole
+  return aiCapabilities.value.projectRisk && !!id && (isAdmin.value || ['owner', 'member', 'viewer'].includes(role))
+})
+watch(canViewRisk, (allowed) => { if (!allowed) showRisk.value = false }, { flush: 'sync' })
 const timeScale = ref<'day' | 'week' | 'month' | 'quarter'>('week')
 const ganttDim = ref<'task' | 'member'>('task')
 // 高级筛选

@@ -1,10 +1,17 @@
 <template>
   <div class="notification-bell">
-    <button class="icon-btn" aria-label="通知" title="通知" @click.stop="togglePanel">
+    <el-button
+      ref="trigger"
+      class="icon-btn"
+      aria-label="通知"
+      :aria-expanded="showPanel"
+      title="通知"
+      @click.stop="togglePanel"
+    >
       <el-badge :value="notificationStore.unreadCount" :hidden="!notificationStore.unreadCount" :max="99">
         <HubIcon name="bell" />
       </el-badge>
-    </button>
+    </el-button>
 
     <!-- 通知面板 -->
     <div v-if="showPanel" class="notification-panel" @click.stop>
@@ -19,30 +26,30 @@
         <div v-if="!notificationStore.notifications.length" class="empty-notice">
           暂无通知
         </div>
-        <div
+        <button
           v-for="n in notificationStore.notifications"
           :key="n.id"
           class="notice-item"
-          tabindex="0"
+          type="button"
           :class="{ unread: !n.read }"
-          @keydown.enter="notificationStore.markAsRead(n.id)"
-          @click="notificationStore.markAsRead(n.id)"
+          @click="activate(n.id, n.task)"
         >
-          <div class="notice-icon">
+          <span class="notice-icon">
             <HubIcon name="bell" />
-          </div>
-          <div class="notice-content">
-            <div class="notice-title">
+          </span>
+          <span class="notice-content">
+            <span class="notice-title">
               {{ n.title }}
-            </div>
-            <div class="notice-message">
+            </span>
+            <span class="notice-message">
               {{ n.message }}
-            </div>
-            <div class="notice-time">
+            </span>
+            <span class="notice-time">
               {{ n.time }}
-            </div>
-          </div>
-        </div>
+            </span>
+          </span>
+          <span v-if="n.task" class="notice-detail">查看详情 <span aria-hidden="true">›</span></span>
+        </button>
       </div>
 
       <div v-if="notificationStore.notifications.length" class="panel-footer">
@@ -56,13 +63,24 @@
 
 <script setup lang="ts">
 import { ref, onBeforeUnmount } from 'vue'
-import { useNotificationStore } from '@/stores'
+import type { ButtonInstance } from 'element-plus'
+import { useNotificationStore, type TaskNoticeTarget } from '@/stores'
+import { openDetail } from '@/composables/useTaskSelection'
 
 const notificationStore = useNotificationStore()
 const showPanel = ref(false)
+const trigger = ref<ButtonInstance>()
 
 function togglePanel() {
   showPanel.value = !showPanel.value
+}
+
+function activate(id: string, task?: TaskNoticeTarget) {
+  notificationStore.markAsRead(id)
+  if (!task) return
+  trigger.value?.ref?.focus({ preventScroll: true })
+  showPanel.value = false
+  openDetail(task.taskId, false, task.projectId)
 }
 
 function dismiss(e: Event) {
@@ -126,6 +144,9 @@ onBeforeUnmount(() => {
 }
 .notice-item {
   display: flex;
+  width: 100%;
+  text-align: left;
+  border-radius: 0;
   gap: 10px;
   padding: 10px 16px;
   cursor: pointer;
@@ -143,6 +164,8 @@ onBeforeUnmount(() => {
   margin-top: 2px;
 }
 .notice-content {
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-width: 0;
 }
@@ -155,9 +178,13 @@ onBeforeUnmount(() => {
   font-size: 12px;
   color: var(--text-secondary);
   margin-top: 2px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+.notice-detail {
+  align-self: center;
+  flex: none;
+  font-size: 12px;
+  color: var(--primary);
 }
 .notice-time {
   font-size: 11px;

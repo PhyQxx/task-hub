@@ -72,7 +72,7 @@ import { pages } from '@/navigation'
 import { useRouter } from 'vue-router'
 import { useTaskStore, useUIStore } from '@/stores'
 
-const emit = defineEmits(['refresh'])
+const emit = defineEmits<{ refresh: []; 'open-ai': [feature: 'decompose' | 'copilot', prompt: string] }>()
 const router = useRouter()
 const taskStore = useTaskStore()
 const uiStore = useUIStore()
@@ -110,7 +110,12 @@ watch(selectedIndex, () =>
   nextTick(() => resultsRef.value?.querySelector('.active')?.scrollIntoView({ block: 'nearest' })),
 )
 
-const props = defineProps<{ readonly: boolean }>()
+const props = defineProps<{ readonly: boolean; canDecompose?: boolean; canAskProject?: boolean }>()
+const aiPrefix = computed(() => query.value.match(/^(?:@ai|\/ai)(?:\s+(.*))?$/i))
+const aiActions = computed(() => [
+  ...(props.canDecompose ? [{ id: 'act-ai-decompose', label: '自然语言建单', icon: 'magic', shortcut: '', action: () => emit('open-ai', 'decompose', aiPrefix.value?.[1] || '') }] : []),
+  ...(props.canAskProject ? [{ id: 'act-ai-copilot', label: '项目助手', icon: 'magic', shortcut: '', action: () => emit('open-ai', 'copilot', aiPrefix.value?.[1] || '') }] : []),
+])
 const actionItems = computed(() =>
   [
     {
@@ -161,7 +166,8 @@ const taskItems = computed(() => {
 
 const groups = computed(() =>
   [
-    { title: '常用操作', items: actionItems.value.filter((i) => i.label.includes(query.value)) },
+    { title: '项目 AI', items: aiActions.value.filter((item) => aiPrefix.value || item.label.includes(query.value)) },
+    { title: '常用操作', items: aiPrefix.value ? [] : actionItems.value.filter((i) => i.label.includes(query.value)) },
     { title: '视图导航', items: navigationItems.filter((i) => i.label.includes(query.value)) },
     { title: '匹配任务', items: taskItems.value },
   ].filter((g) => g.items.length > 0),
@@ -192,8 +198,13 @@ function executeAction(index = selectedIndex.value) {
   for (const group of groups.value) {
     for (const item of group.items) {
       if (count === index) {
-        close(false)
-        item.action()
+        if (item.id.startsWith('act-ai-')) {
+          item.action()
+          close(false)
+        } else {
+          close(false)
+          item.action()
+        }
         return
       }
       count++

@@ -225,21 +225,46 @@ export const useWorkLogStore = defineStore('worklog', () => {
   return { logs, loading, fetchLogs, createLog, updateLog }
 })
 
+export interface TaskNoticeTarget {
+  taskId: string
+  projectId: string
+}
+
+interface NotificationContent {
+  type: string
+  title: string
+  message: string
+  projectId?: string
+  task?: TaskNoticeTarget
+}
+
 // 通知 store
 export const useNotificationStore = defineStore('notification', () => {
-  const notifications = ref<
-    Array<{ id: string; type: string; title: string; message: string; time: string; read: boolean; projectId?: string }>
-  >([])
+  const notifications = ref<Array<NotificationContent & { id: string; time: string; read: boolean }>>([])
   const unreadCount = computed(() => notifications.value.filter((n) => !n.read).length)
+  let sequence = 0
 
-  function addNotification(data: { type: string; title: string; message: string; projectId?: string }) {
+  function addNotification(data: NotificationContent) {
+    const id = String(++sequence)
     notifications.value.unshift({
-      id: String(Date.now()),
+      id,
       ...data,
       time: new Date().toLocaleString('zh-CN'),
       read: false,
     })
     if (notifications.value.length > 50) notifications.value = notifications.value.slice(0, 50)
+    return id
+  }
+
+  function updateTaskMessage(id: string, message: string) {
+    const notice = notifications.value.find((n) => n.id === id)
+    if (notice?.task) notice.message = message
+  }
+
+  function invalidateTask(taskId: string, projectId: string) {
+    for (const notice of notifications.value) {
+      if (notice.task?.taskId === taskId && notice.task.projectId === projectId) notice.task = undefined
+    }
   }
 
   function markAsRead(id: string) {
@@ -255,7 +280,7 @@ export const useNotificationStore = defineStore('notification', () => {
     notifications.value = []
   }
 
-  return { notifications, unreadCount, addNotification, markAsRead, markAllAsRead, clearAll }
+  return { notifications, unreadCount, addNotification, updateTaskMessage, invalidateTask, markAsRead, markAllAsRead, clearAll }
 })
 
 export const useUIStore = defineStore('ui', () => {

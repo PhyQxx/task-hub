@@ -1,7 +1,8 @@
 import { ref, watch } from 'vue'
 import { Client, type IMessage, type StompSubscription } from '@stomp/stompjs'
 import SockJS from 'sockjs-client/dist/sockjs'
-import { useAuthStore, useProjectStore, useTaskStore, useGanttStore, useNotificationStore } from '@/stores'
+import { useAuthStore, useProjectStore, useTaskStore, useGanttStore, useNotificationStore, useMemberStore } from '@/stores'
+import { permissionApi, taskApi } from '@/api'
 import { registerSessionHandlers } from '@/api/sessionGuard'
 
 const connected = ref(false)
@@ -57,6 +58,7 @@ export function useWebSocket() {
   const taskStore = useTaskStore()
   const ganttStore = useGanttStore()
   const notificationStore = useNotificationStore()
+  const memberStore = useMemberStore()
 
   function getCurrentToken(): string {
     return (authStore.token || localStorage.getItem('token') || '').trim()
@@ -142,67 +144,132 @@ export function useWebSocket() {
     if (!stompClient?.connected) return
     subscription?.unsubscribe()
     subscription = undefined
-    if (!projectId) return
-    subscription = stompClient.subscribe(`/topic/project/${projectId}`, (message: IMessage) => {
+    const role = authStore.projectRoles[projectId]
+    if (!projectId || (!authStore.isAdmin && !['owner', 'member', 'viewer'].includes(role))) return
+    const client = stompClient
+    subscription = client.subscribe(`/topic/project/${projectId}`, (message: IMessage) => {
+      if (stompClient !== client || projectStore.currentProjectId !== projectId || activeToken !== getCurrentToken()) return
       const msg = JSON.parse(message.body)
-      handleMessage(msg)
+      handleMessage(msg, projectId)
     })
   }
 
-  function handleMessage(msg: { type: string; payload: any }) {
+  const label = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
+  const taskKey = (task: { taskId?: string; id: string | number }) => String(task.taskId || task.id)
+
+  const pendingTitles = new Map<string, Promise<string>>()
+  function resolveTitle(taskId: string, projectId: string): Promise<string> {
+    const token = getCurrentToken()
+    const key = JSON.stringify([token, projectId, taskId])
+    const existing = pendingTitles.get(key)
+    if (existing) return existing
+    const lookup = (async () => {
+      const role = authStore.isAdmin ? 'owner' : (await permissionApi.getMyRole(encodeURIComponent(projectId))).data
+      if (getCurrentToken() !== token || !['owner', 'member', 'viewer'].includes(role)) return ''
+      const { data } = await taskApi.get(encodeURIComponent(taskId))
+      return getCurrentToken() === token && String(data?.projectId) === projectId ? label(data?.title) : ''
+    })().catch(() => '').finally(() => pendingTitles.delete(key))
+    pendingTitles.set(key, lookup)
+    return lookup
+  }
+
+  function handleMessage(msg: { type: string; payload: any }, projectId: string) {
+    const payload = msg.payload
+    if (!payload) return
+    const actorId = label(payload.actor)
+    const actor =
+      label(payload.actorName) ||
+      (actorId && actorId === authStore.memberId ? label(authStore.nickname) : '') ||
+      label(memberStore.members.find((member) => member.memberId === actorId)?.nickname) ||
+      (actorId === 'system' ? '系统' : '有成员')
+    const fields = payload.fields || {}
+    const taskId = label(payload.taskId) || label(payload.task?.taskId)
+    if (!taskId && !payload.task) return
+
+    if (taskId.startsWith('milestone:')) {
+      if (msg.type !== 'TASK_UPDATED' && msg.type !== 'TASK_DELETED') return
+      const deleted = msg.type === 'TASK_DELETED'
+      ganttStore.fetchGanttData(projectId)
+      notificationStore.addNotification({
+        type: deleted ? 'milestone_deleted' : 'milestone_created',
+        title: deleted ? '里程碑删除' : '新里程碑',
+        message: `${actor} ${deleted ? '删除了' : '创建了'}${label(fields.name) ? `里程碑「${label(fields.name)}」` : '一个里程碑'}`,
+        projectId,
+      })
+      return
+    }
+
+    const knownTask = taskStore.tasks.find((task) => taskKey(task) === taskId && String(task.projectId) === projectId)
+    const title =
+      label(payload.task?.title) ||
+      label(fields.title) ||
+      label(payload.taskTitle) ||
+      label(knownTask?.title) ||
+      label(ganttStore.ganttData.tasks.find((task) => String(task.id) === taskId)?.text)
+    const formatTask = (name: string) => (name ? `任务「${name}」` : '一项任务')
+    const taskLabel = formatTask(title)
+    const target = taskId ? { taskId, projectId } : undefined
     switch (msg.type) {
       case 'TASK_CREATED':
-        if (msg.payload?.task) {
-          taskStore.tasks.push(msg.payload.task)
-          ganttStore.fetchGanttData(projectStore.currentProjectId || '')
-          notificationStore.addNotification({
-            type: 'task_created',
-            title: '新任务创建',
-            message: `${msg.payload.actor || '某人'} 创建了任务「${msg.payload.task.title || ''}」`,
-            projectId: msg.payload.task.projectId,
+        if (!payload.task) break
+        taskStore.tasks.push(payload.task)
+        ganttStore.fetchGanttData(projectId)
+        notificationStore.addNotification({
+          type: 'task_created',
+          title: '新任务创建',
+          message: `${actor} 创建了${taskLabel}`,
+          projectId,
+          task: target,
+        })
+        break
+      case 'TASK_UPDATED': {
+        const index = knownTask ? taskStore.tasks.indexOf(knownTask) : -1
+        if (index !== -1) taskStore.tasks[index] = { ...taskStore.tasks[index]!, ...fields }
+        if (fields.workLogUpdated) ganttStore.fetchGanttData(projectId)
+        const message = (name: string) =>
+          fields.commentAdded
+            ? `${actor} 评论了${formatTask(name)}`
+            : fields.workLogUpdated
+              ? `${actor} 更新了${formatTask(name)}的工作日志`
+              : `${actor} 更新了${formatTask(name)}`
+        const noticeId = notificationStore.addNotification({
+          type: fields.status ? 'status_change' : 'task_updated',
+          title: fields.commentAdded ? '任务评论' : fields.workLogUpdated ? '工作日志更新' : '任务更新',
+          message: message(title),
+          projectId,
+          task: target,
+        })
+        if (!title && target) {
+          void resolveTitle(taskId, projectId).then((name) => {
+            if (name) notificationStore.updateTaskMessage(noticeId, message(name))
           })
         }
         break
-      case 'TASK_UPDATED':
-        if (msg.payload?.taskId) {
-          const idx = taskStore.tasks.findIndex((t: any) => (t.taskId || t.id) === msg.payload.taskId)
-          if (idx !== -1 && msg.payload.fields) {
-            taskStore.tasks[idx] = { ...taskStore.tasks[idx], ...msg.payload.fields }
-          }
-          if (msg.payload.fields?.workLogUpdated || msg.payload.fields?.milestoneCreated) {
-            ganttStore.fetchGanttData(projectStore.currentProjectId || '')
-          }
-          notificationStore.addNotification({
-            type: msg.payload.fields?.status ? 'status_change' : 'task_updated',
-            title: '任务更新',
-            message: `${msg.payload.actor || '某人'} 更新了任务 ${msg.payload.taskId}`,
-            projectId: projectStore.currentProjectId,
-          })
-        }
-        break
+      }
       case 'TASK_DELETED':
-        if (msg.payload?.taskId) {
-          taskStore.tasks = taskStore.tasks.filter((t: any) => (t.taskId || t.id) !== msg.payload.taskId)
-          ganttStore.fetchGanttData(projectStore.currentProjectId || '')
-          notificationStore.addNotification({
-            type: 'task_deleted',
-            title: '任务删除',
-            message: `${msg.payload.actor || '某人'} 删除了任务 ${msg.payload.taskId}`,
-            projectId: projectStore.currentProjectId,
-          })
-        }
+        taskStore.tasks = taskStore.tasks.filter((task) => task !== knownTask)
+        ganttStore.fetchGanttData(projectId)
+        notificationStore.invalidateTask(taskId, projectId)
+        notificationStore.addNotification({
+          type: 'task_deleted',
+          title: '任务删除',
+          message: `${actor} 删除了${taskLabel}`,
+          projectId,
+        })
         break
     }
   }
 
   if (!watchedStores.has(authStore)) {
     watchedStores.add(authStore)
+    watch(() => authStore.memberId, () => notificationStore.clearAll(), { flush: 'sync' })
     watch(
-      () => projectStore.currentProjectId,
-      (newPid) => {
-        if (stompClient?.connected) {
-          subscribeProject(newPid)
-        }
+      () => {
+        const project = projectStore.currentProjectId
+        return [project, authStore.projectRoles[project], authStore.isAdmin] as const
+      },
+      ([project]) => {
+        if (stompClient?.connected) subscribeProject(project)
       },
     )
     watch(

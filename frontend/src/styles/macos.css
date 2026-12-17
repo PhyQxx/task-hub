@@ -1,0 +1,397 @@
+html:not(.dark) {
+  --nav: #f5f7fb;
+  --surface-1: #fafbfd;
+  --surface-3: #eef2f9;
+  --border: #e8eaf0;
+  --primary: #0864e5;
+  --primary-bg: #e5f0ff;
+}
+body {
+  background: #edf2f8;
+}
+html.dark body {
+  background: #151920;
+}
+.app-layout {
+  margin: 14px auto;
+  max-width: 1700px;
+  width: calc(100% - 28px);
+  height: calc(100% - 28px);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-1);
+  box-shadow: 0 12px 45px #20304c1b;
+}
+.mac-titlebar,
+.mac-workspace > .mac-navigation {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  justify-content: space-between;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  overflow: visible;
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: blur(14px);
+}
+.mac-titlebar {
+  min-height: 54px;
+  justify-content: flex-start;
+}
+.mac-brand,
+.mac-breadcrumb,
+.mac-utilities,
+.mac-scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.mac-brand > span {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(145deg, #66a7fe, #1263da);
+  color: white;
+  border-radius: 8px;
+  width: 29px;
+  height: 29px;
+}
+.mac-breadcrumb {
+  border-left: 1px solid var(--border);
+  padding-left: 13px;
+  color: var(--text-secondary);
+  min-width: 0;
+  font-size: 13px;
+}
+.mac-breadcrumb h1 {
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 720;
+  letter-spacing: -0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mac-utilities {
+  margin-left: auto;
+  gap: 6px;
+}
+.mac-titlebar:has(.notification-panel) {
+  position: relative;
+  z-index: 10;
+}
+.mac-titlebar .notification-bell .notification-panel {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto auto;
+  width: min(340px, calc(100vw - 108px));
+}
+.mac-workspace > .mac-navigation {
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.mac-navigation nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.mac-navigation nav a {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 6px 8px;
+  border-radius: 7px;
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.mac-navigation nav a svg {
+  color: var(--primary);
+}
+.mac-navigation nav a:hover {
+  background: var(--hover);
+}
+.mac-navigation nav a.router-link-active {
+  color: var(--primary);
+  background: var(--primary-bg);
+  font-weight: 650;
+}
+.mac-scope .mac-project-select {
+  width: 156px;
+}
+.mac-scope .mac-task-select {
+  width: 111px;
+}
+.mac-scope :is(.mac-project-select, .mac-task-select) .el-select__wrapper {
+  min-height: 30px;
+  border-radius: 7px;
+}
+
+.app-form-control.el-date-editor,
+.app-form-control.el-input-number {
+  width: 100%;
+}
+.matrix-actions .matrix-action-select {
+  width: min(220px, 100%);
+}
+.mac-route-tools {
+  min-height: 0;
+  padding: 0 15px;
+  background: var(--surface-1);
+}
+.mac-route-tools:has(#tools:empty) {
+  display: none;
+}
+.mac-route-tools #tools {
+  min-width: 0;
+  width: 100%;
+  flex-wrap: wrap;
+  padding: 7px 0;
+  margin: 0;
+  justify-content: flex-end;
+}
+.mac-workspace .swimlane-view {
+  padding: 12px;
+  gap: 0;
+}
+.project-matrix-wrap {
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  min-height: 150px;
+}
+.project-matrix {
+  width: 100%;
+  min-width: 815px;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  text-align: left;
+}
+.project-matrix th,
+.project-matrix td {
+  vertical-align: top;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 8px;
+}
+.project-matrix th {
+  background: var(--surface-1);
+}
+.project-matrix thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+.project-matrix th:first-child {
+  position: sticky;
+  left: 0;
+  width: 146px;
+  z-index: 2;
+}
+.project-matrix thead th:first-child {
+  z-index: 4;
+}
+.project-matrix th small {
+  margin-left: 6px;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+.project-matrix tbody th small {
+  display: block;
+  margin: 4px 0 0;
+}
+.project-matrix .matrix-over {
+  background: var(--primary-bg);
+}
+.matrix-status {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--nav);
+  font-size: 12px;
+}
+.matrix-status[data-status='BLOCKED'] {
+  color: var(--warning);
+  background: var(--warning-bg);
+}
+.matrix-status[data-status='DONE'] {
+  color: var(--success);
+  background: var(--success-bg);
+}
+.matrix-status[data-status='IN_PROGRESS'] {
+  color: var(--primary);
+  background: var(--primary-bg);
+}
+.matrix-task {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 8px;
+  text-align: left;
+  display: grid;
+  gap: 5px;
+  margin-bottom: 6px;
+  box-shadow: 0 1px 2px #20304c0b;
+}
+.matrix-task:hover,
+.matrix-task[aria-pressed='true'] {
+  border-color: var(--primary);
+}
+.matrix-task[draggable='true'] {
+  cursor: grab;
+}
+.matrix-task:last-child {
+  margin-bottom: 0;
+}
+.matrix-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.matrix-description {
+  border-left: 2px solid var(--warning);
+  padding-left: 5px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.matrix-empty {
+  padding: 7px;
+  border-radius: 6px;
+  border: 1px dashed var(--border);
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+@media (max-width: 880px) {
+  .mac-workspace > .mac-navigation nav {
+    max-width: 100%;
+  }
+  .mac-scope {
+    margin-left: auto;
+  }
+  .mac-utilities kbd {
+    display: none;
+  }
+}
+@media (max-width: 620px) {
+  .app-layout {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+  }
+  .mac-titlebar,
+  .mac-workspace > .mac-navigation {
+    padding: 5px 8px;
+    gap: 6px;
+  }
+  .mac-titlebar {
+    min-height: 45px;
+  }
+  .mac-brand strong {
+    font-size: 12px;
+  }
+  .mac-breadcrumb {
+    padding-left: 6px;
+    gap: 4px;
+  }
+  .mac-breadcrumb h1 {
+    font-size: 15px;
+  }
+  .mac-breadcrumb > span {
+    font-size: 10px;
+  }
+  .mac-utilities {
+    gap: 3px;
+  }
+  .mac-workspace > .mac-navigation {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mac-scope {
+    margin-left: 0;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .mac-scope .mac-project-select {
+    width: 124px;
+  }
+  .mac-scope .mac-task-select {
+    width: 103px;
+  }
+  .mac-workspace .swimlane-view {
+    padding: 7px;
+  }
+  .project-matrix th:first-child {
+    width: 106px;
+  }
+  .mac-route-tools #tools {
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 370px) {
+  .mac-brand strong,
+  .mac-breadcrumb > span:first-child {
+    display: none;
+  }
+}
+
+.main.mac-workspace > .mac-navigation {
+  flex: none;
+  flex-direction: row;
+  overflow: visible;
+}
+.main.mac-workspace > .mac-route-tools {
+  flex: none;
+  overflow: visible;
+}
+
+.matrix-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 0 0 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.matrix-card {
+  position: relative;
+  margin-bottom: 6px;
+}
+.matrix-card:last-child {
+  margin-bottom: 0;
+}
+.matrix-card > .matrix-selection {
+  position: absolute;
+  top: 5px;
+  left: 8px;
+  z-index: 1;
+  height: 24px;
+}
+.matrix-card > .matrix-selection + .matrix-task {
+  padding-left: 27px;
+}
+
+.mac-segmented {
+  --el-segmented-bg-color: var(--surface-3);
+  --el-segmented-color: var(--text-secondary);
+  --el-segmented-item-selected-bg-color: var(--bg);
+  --el-segmented-item-selected-color: var(--text);
+  --el-segmented-item-hover-bg-color: var(--hover);
+  --el-segmented-item-hover-color: var(--text);
+}
+.mac-segmented .el-segmented__item-selected {
+  box-shadow: 0 1px 3px #0002;
+}

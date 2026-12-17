@@ -6,38 +6,36 @@
       <el-form ref="formRef" class="login-form" :model="form" :rules="rules" @submit.prevent="handleLogin">
         <el-form-item prop="phone">
           <label for="phone" class="form-label">手机号</label>
-          <input
+          <el-input
             id="phone"
             v-model="form.phone"
-            class="form-input"
             placeholder="请输入手机号"
             autocomplete="username"
             inputmode="tel"
-          >
+          />
         </el-form-item>
 
         <el-form-item prop="password">
           <label for="password" class="form-label">登录密码</label>
-          <input
+          <el-input
             id="password"
             v-model="form.password"
             type="password"
-            class="form-input"
             placeholder="请输入密码"
             autocomplete="current-password"
-          >
+          />
         </el-form-item>
 
-        <button type="submit" class="btn btn-primary login-btn" :disabled="loading" @click.prevent="handleLogin">
+        <el-button native-type="submit" type="primary" class="btn btn-primary login-btn" :loading="loading">
           {{ loading ? '正在验证身份...' : '立即登录' }}
-        </button>
+        </el-button>
       </el-form>
 
       <div class="login-actions">
         <span>还没有账号？</span>
-        <button class="btn btn-ghost register-link" @click="showRegister = true">
+        <el-button class="btn btn-ghost register-link" @click="showRegister = true">
           立即注册
-        </button>
+        </el-button>
       </div>
     </section>
 
@@ -63,12 +61,12 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <button class="btn btn-ghost" :disabled="registering" @click="showRegister = false">
+        <el-button class="btn btn-ghost" :disabled="registering" @click="showRegister = false">
           取消
-        </button>
-        <button class="btn btn-primary" :disabled="registering" @click="handleRegister">
+        </el-button>
+        <el-button class="btn btn-primary" :disabled="registering" @click="handleRegister" type="primary">
           确认注册
-        </button>
+        </el-button>
       </template>
     </el-dialog>
   </div>
@@ -108,8 +106,9 @@ const registerRules = {
 }
 
 async function handleLogin() {
+  if (loading.value) return
   const valid = await formRef.value?.validate().catch(() => false)
-  if (!valid) return
+  if (!valid || loading.value) return
 
   loading.value = true
   try {

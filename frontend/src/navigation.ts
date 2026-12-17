@@ -9,4 +9,5 @@ export const pages = [
   { path: '/admin/projects', label: '项目管理', icon: 'folder' },
   { path: '/admin/tasks', label: '任务监控', icon: 'logo' },
   { path: '/admin/members', label: '成员权限', icon: 'shield' },
+  { path: '/admin/ai-config', label: 'AI 配置', icon: 'magic' },
 ]

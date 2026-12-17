@@ -6,9 +6,9 @@
       </el-button>
     </Teleport>
     <div v-if="loadError" class="alert" role="alert">
-      里程碑加载失败 <button @click="loadMilestones">
+      里程碑加载失败 <el-button @click="loadMilestones" link type="primary">
         重试
-      </button>
+      </el-button>
     </div>
 
     <div v-loading="loading" class="milestone-grid">
@@ -20,12 +20,12 @@
               {{ m.name }}
             </h3>
             <div v-if="canManage" class="milestone-actions">
-              <button class="icon-btn" aria-label="编辑里程碑" @click="openEdit(m)">
+              <el-button class="icon-btn" aria-label="编辑里程碑" @click="openEdit(m)">
                 <HubIcon name="edit" />
-              </button>
-              <button class="icon-btn text-danger" aria-label="删除里程碑" @click="handleDelete(m)">
+              </el-button>
+              <el-button class="icon-btn text-danger" aria-label="删除里程碑" @click="handleDelete(m)">
                 <HubIcon name="trash" />
-              </button>
+              </el-button>
             </div>
           </div>
 

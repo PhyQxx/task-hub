@@ -44,6 +44,7 @@ public class SecurityConfig {
                 .requestMatchers("/ws/**").authenticated()
 
                 // ====== 管理员专属操作 ======
+                .requestMatchers("/api/admin/ai/**").hasRole("ADMIN")
                 // 项目管理（创建、删除）
                 .requestMatchers(HttpMethod.POST, "/api/projects").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.DELETE, "/api/projects/**").hasRole("ADMIN")

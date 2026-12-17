@@ -1,0 +1,65 @@
+import client from './client'
+import type { ApiResponse } from '@/types'
+
+export interface AiCapabilities {
+  workLogDraft: boolean
+  projectRisk: boolean
+  decompose: boolean
+  schedule: boolean
+  copilot: boolean
+}
+
+export interface WorkLogDraft {
+  mode: 'model' | 'rules' | 'no_data'
+  todayDone: string
+  tomorrowPlan: string
+  blockedReason: string
+  sources: { kind: string; label: string; taskId?: string }[]
+}
+
+export interface ProjectRiskItem {
+  kind: 'OVERDUE' | 'BLOCKED_DEPENDENCY' | 'CAPACITY'
+  level: 'HIGH' | 'MEDIUM'
+  title: string
+  detail: string
+  taskId?: string
+  memberName?: string
+  affectedTaskIds?: string[]
+}
+
+export interface ProjectRiskScan {
+  projectId: string
+  asOf: string
+  items: ProjectRiskItem[]
+}
+
+export interface SchedulePreview {
+  previewId: string
+  expiresAt: string
+  projectId: string
+  mode: 'rules' | 'model'
+  items: { taskId: string; title: string; assigneeId?: string; assigneeName?: string; reason: string }[]
+}
+
+export const aiApi = {
+  schedulePreview: (projectId: string, taskIds: string[], signal: AbortSignal) =>
+    client.post<ApiResponse<SchedulePreview>>(`/ai/projects/${encodeURIComponent(projectId)}/schedule-preview`, { taskIds }, { signal }),
+  scheduleCommit: (projectId: string, previewId: string) =>
+    client.post<ApiResponse<{ taskIds: string[] }>>(`/ai/projects/${encodeURIComponent(projectId)}/schedule-commit`, { previewId }),
+  capabilities: (signal: AbortSignal) =>
+    client.get<ApiResponse<AiCapabilities>>('/ai/capabilities', { signal }),
+  workLogDraft: (input: { projectId: string; taskId?: string; logDate: string }, signal: AbortSignal) =>
+    client.post<ApiResponse<WorkLogDraft>>('/ai/work-logs/draft', input, { signal }),
+  projectRisk: (projectId: string, signal: AbortSignal) =>
+    client.get<ApiResponse<ProjectRiskScan>>(`/ai/projects/${encodeURIComponent(projectId)}/risk-scan`, { signal }),
+}
+
+export function aiErrorText(error: unknown, fallback: string): string {
+  const status = (error as { status?: number } | null)?.status
+  if (status === 403) return '你没有权限在这个项目使用此功能。'
+  if (status === 404 || status === 503) return '此功能未开启，或当前项目已不可用。'
+  if (status === 429) return '请求太频繁，请稍后再试。'
+  if (status === 422) return '数据超过本次分析范围，请缩小选择后重试。'
+  if (status === 400) return '日期、项目或关联任务已不符合要求，请检查后重试。'
+  return fallback
+}

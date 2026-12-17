@@ -6,9 +6,9 @@
       </el-button>
     </Teleport>
     <div v-if="loadError" class="alert" role="alert">
-      统计加载失败 <button @click="fetchAllData">
+      统计加载失败 <el-button @click="fetchAllData" link type="primary">
         重试
-      </button>
+      </el-button>
     </div>
 
     <div class="kpi-grid">

@@ -8,20 +8,17 @@
     </header>
     <div class="picker">
       <HubIcon name="folder" />
-      <select
-        :value="projects.currentProjectId"
-        aria-label="切换项目"
-        :title="projects.currentProject?.name"
-        @change="onChange"
+      <FilterSelect
+        label="切换项目"
+        :empty-values="[null, undefined]"
+        size="small"
+        filterable
+        :model-value="projects.currentProjectId"
+        @update:model-value="choose"
       >
-        <option value="">
-          所有项目概览
-        </option>
-        <option v-for="p in projects.projects" :key="p.projectId" :value="p.projectId">
-          {{ p.name }}
-        </option>
-      </select>
-      <HubIcon name="down" :size="14" />
+        <el-option label="所有项目概览" value="" />
+        <el-option v-for="p in projects.projects" :key="p.projectId" :label="p.name" :value="p.projectId" />
+      </FilterSelect>
     </div>
     <nav>
       <section v-for="group in groups" :key="group.title">
@@ -85,6 +82,7 @@ import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore, useProjectStore, useUIStore } from '@/stores'
 import NotificationBell from './NotificationBell.vue'
+import FilterSelect from './FilterSelect.vue'
 import { pages } from '@/navigation'
 const emit = defineEmits(['close', 'navigate', 'choose', 'edit'])
 const auth = useAuthStore(),
@@ -105,11 +103,6 @@ for (const { title } of groups.value) folded.value[title] = localStorage.getItem
 function toggle(title: string) {
   folded.value[title] = !folded.value[title]
   localStorage.setItem('fold:' + title, String(folded.value[title]))
-}
-function onChange(event: Event) {
-  const select = event.target as HTMLSelectElement
-  choose(select.value)
-  select.value = projects.currentProjectId
 }
 function choose(id: string) {
   emit('choose', projects.projects.find((p) => String(p.projectId) === String(id))?.projectId ?? '')

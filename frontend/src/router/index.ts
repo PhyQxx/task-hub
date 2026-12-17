@@ -20,6 +20,7 @@ const router = createRouter({
     { path: '/admin/projects', name: 'admin-project-manage', component: () => import('@/views/AdminProjectManage.vue') },
     { path: '/admin/tasks', name: 'admin-task-manage', component: () => import('@/views/AdminTaskManage.vue') },
     { path: '/admin/members', name: 'admin-member-manage', component: () => import('@/views/AdminMemberManage.vue') },
+    { path: '/admin/ai-config', name: 'admin-ai-config', component: () => import('@/views/AdminAiConfig.vue') },
   ],
 })
 
