@@ -10,6 +10,7 @@ export interface AiCapabilities {
   taskUpdate?: boolean
   weeklyReport?: boolean
   delayImpact?: boolean
+  delayCompare?: boolean
 }
 
 export interface WorkLogDraft {
@@ -120,7 +121,34 @@ export interface DelayImpactPreview {
   warnings: string[]
 }
 
+export interface DelayCompareInput {
+  projectId: string
+  taskId: string
+  delayWorkdaysA: number
+  delayWorkdaysB: number
+}
+
+export interface DelayComparePreview {
+  projectId: string
+  taskId: string
+  scenarioA: DelayImpactPreview
+  scenarioB: DelayImpactPreview
+  changedTasks: { taskId: string; title: string; scenarioAEnd: string | null; scenarioBEnd: string | null; extraWorkdays: number }[]
+  changedMilestones: {
+    taskId: string
+    title: string
+    targetDate: string
+    scenarioAProjectedDate: string | null
+    scenarioBProjectedDate: string | null
+    scenarioADelayWorkdays: number
+    scenarioBDelayWorkdays: number
+  }[]
+  warnings: string[]
+}
+
 export const aiApi = {
+  delayComparePreview: (input: DelayCompareInput, signal: AbortSignal) =>
+    client.post<ApiResponse<DelayComparePreview>>('/ai/delay-impact/compare', input, { signal }),
   delayImpactPreview: (input: DelayImpactInput, signal: AbortSignal) =>
     client.post<ApiResponse<DelayImpactPreview>>('/ai/delay-impact/preview', input, { signal }),
   weeklyReportPreview: (input: WeeklyReportInput, signal: AbortSignal) =>

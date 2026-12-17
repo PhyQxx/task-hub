@@ -89,6 +89,72 @@ class AiDelayImpactIntegrationTest extends SecurityIntegrationTestBase {
                 .isInstanceOfSatisfying(AiDelayImpactService.Rejected.class,e -> assertThat(e.code).isEqualTo(422));
     }
 
+    @Test void compareMatchesSingleScenariosAndUsesOriginalDatesForAbsentImpacts() {
+        db.update("UPDATE tasks SET start_date=DATE '2026-12-23',end_date=DATE '2026-12-23',is_milestone=1,milestone_date=DATE '2026-12-23' WHERE task_id='downstream'");
+        var report = service.compare(PROJECT_ID,TASK_ID,1,3,VIEWER_MEMBER_ID,false);
+        assertThat(report.scenarioA()).isEqualTo(service.preview(PROJECT_ID,TASK_ID,1,VIEWER_MEMBER_ID,false));
+        assertThat(report.scenarioB()).isEqualTo(service.preview(PROJECT_ID,TASK_ID,3,VIEWER_MEMBER_ID,false));
+        assertThat(report.scenarioA().affected()).isEmpty();
+        assertThat(report.changedTasks()).containsExactly(new AiDelayImpactService.ChangedTask("downstream","downstream",
+                LocalDate.parse("2026-12-23"),LocalDate.parse("2026-12-24"),1));
+        assertThat(report.changedMilestones()).containsExactly(new AiDelayImpactService.ChangedMilestone("downstream",
+                "downstream",LocalDate.parse("2026-12-23"),LocalDate.parse("2026-12-23"),LocalDate.parse("2026-12-24"),0,1));
+        var reversed = service.compare(PROJECT_ID,TASK_ID,3,1,VIEWER_MEMBER_ID,false);
+        assertThat(reversed.changedTasks().get(0).extraWorkdays()).isEqualTo(-1);
+        assertThat(reversed.changedTasks().get(0).scenarioBEnd()).isEqualTo("2026-12-23");
+        assertThat(reversed.changedMilestones().get(0).scenarioADelayWorkdays()).isEqualTo(1);
+        assertThat(reversed.changedMilestones().get(0).scenarioBDelayWorkdays()).isZero();
+        assertThat(reversed.warnings()).doesNotHaveDuplicates();
+    }
+
+    @Test void comparesImpactedButOnTimeMilestoneAndSourceIndependently() {
+        db.update("UPDATE tasks SET is_milestone=1,milestone_date=DATE '2026-12-22' WHERE task_id IN (?, 'downstream')",TASK_ID);
+        var report = service.compare(PROJECT_ID,TASK_ID,1,3,VIEWER_MEMBER_ID,false);
+        assertThat(report.changedTasks()).extracting(AiDelayImpactService.ChangedTask::taskId).containsExactly("downstream");
+        assertThat(report.changedTasks().get(0).extraWorkdays()).isEqualTo(2);
+        assertThat(report.changedMilestones()).extracting(AiDelayImpactService.ChangedMilestone::taskId).containsExactly(TASK_ID,"downstream");
+        assertThat(report.changedMilestones()).allSatisfy(m -> {
+            assertThat(m.scenarioADelayWorkdays()).isZero();
+            assertThat(m.scenarioBDelayWorkdays()).isPositive();
+            assertThat(m.scenarioAProjectedDate()).isAfter(LocalDate.parse("2026-12-18"));
+        });
+    }
+
+    @Test void apiCompareChecksScopeValidationAndDoesNotWrite() throws Exception {
+        String viewer = "Bearer " + jwt.generateToken(VIEWER_MEMBER_ID,"viewer","user");
+        String outsider = "Bearer " + jwt.generateToken(OUTSIDER_MEMBER_ID,"outsider","user");
+        var taskRows = db.queryForList("SELECT * FROM tasks ORDER BY id");
+        var edgeRows = db.queryForList("SELECT * FROM task_dependencies ORDER BY id");
+        var historyRows = db.queryForList("SELECT * FROM task_history ORDER BY id");
+        mvc.perform(get("/api/ai/capabilities").header("Authorization",viewer))
+                .andExpect(jsonPath("$.data.delayCompare").value(true));
+        mvc.perform(post("/api/ai/delay-impact/compare").header("Authorization",viewer)
+                .contentType(MediaType.APPLICATION_JSON).content(compareRequest(TASK_ID,"3","1")))
+                .andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.taskId").value(TASK_ID))
+                .andExpect(jsonPath("$.data.scenarioA.delayWorkdays").value(3))
+                .andExpect(jsonPath("$.data.scenarioB.delayWorkdays").value(1))
+                .andExpect(jsonPath("$.data.changedTasks.length()").value(1))
+                .andExpect(jsonPath("$.data.changedTasks[0].taskId").value("downstream"))
+                .andExpect(jsonPath("$.data.changedTasks[0].extraWorkdays").value(-2));
+        mvc.perform(post("/api/ai/delay-impact/compare").header("Authorization",outsider)
+                .contentType(MediaType.APPLICATION_JSON).content(compareRequest(TASK_ID,"1","2")))
+                .andExpect(jsonPath("$.code").value(403)).andExpect(jsonPath("$.data").doesNotExist());
+        mvc.perform(post("/api/ai/delay-impact/compare").header("Authorization",viewer)
+                .contentType(MediaType.APPLICATION_JSON).content(compareRequest("other-project","1","2")))
+                .andExpect(jsonPath("$.code").value(404)).andExpect(jsonPath("$.data").doesNotExist());
+        for (String bad : List.of("0","31","1","1.5","2.0","\"2\"","null","999999999999999"))
+            mvc.perform(post("/api/ai/delay-impact/compare").header("Authorization",viewer)
+                    .contentType(MediaType.APPLICATION_JSON).content(compareRequest(TASK_ID,"1",bad)))
+                    .andExpect(jsonPath("$.code").value(400));
+        assertThat(db.queryForList("SELECT * FROM tasks ORDER BY id")).isEqualTo(taskRows);
+        assertThat(db.queryForList("SELECT * FROM task_dependencies ORDER BY id")).isEqualTo(edgeRows);
+        assertThat(db.queryForList("SELECT * FROM task_history ORDER BY id")).isEqualTo(historyRows);
+    }
+
+    private String compareRequest(String task,String a,String b) {
+        return "{\"projectId\":\""+PROJECT_ID+"\",\"taskId\":\""+task+"\",\"delayWorkdaysA\":"+a+",\"delayWorkdaysB\":"+b+"}";
+    }
+
     private String request(String delay) {return "{\"projectId\":\""+PROJECT_ID+"\",\"taskId\":\""+TASK_ID+"\",\"delayWorkdays\":"+delay+"}";}
     private void task(String id,String project,String a,String b) {
         db.update("INSERT INTO tasks(task_id,project_id,title,status,start_date,end_date) VALUES (?,?,?,'TODO',?,?)",

@@ -17,3 +17,11 @@
 新功能默认关闭，无数据库迁移。仅在试用后端设置 `TASKHUB_AI_DELAY_IMPACT_ENABLED=true`（或 `--taskhub.ai.delay-impact-enabled=true`），使用合成项目验证跨周末、缓冲、多前置、里程碑、循环和跨项目隔离。正式上线需要另行确认。
 
 接口：`POST /api/ai/delay-impact/preview`，参数为 `projectId`、`taskId`、`delayWorkdays`。没有保存或执行推演结果的接口。
+
+## 对比两个方案
+
+在延期推演中选择「对比两个方案」，对同一个源任务填写不同的 A、B 延期工作日。两套推演使用同一份任务与依赖快照，因此不会把两次查询之间的新编辑误算成方案差异。
+
+结果并排展示两案的源任务预计完成日、下游影响数和固定里程碑风险数。差异清单只列预计结束日不一样的下游任务，以及至少一案会超期、且预计日期不一样的固定里程碑。「B 相比 A」为有符号工作日差，负数表示 B 比 A 早。本功能只对比假设延期天数，不评估换人、加班或临时压缩工期。
+
+接口：`POST /api/ai/delay-impact/compare`，参数为同一 `projectId`、`taskId` 及两个不同的 `delayWorkdaysA`、`delayWorkdaysB`（1–30）。仍使用延期推演开关，不单独改生产配置。前端只有在能力接口明确返回 `delayCompare: true` 时才展示对比入口；后端未升级时仍可使用单方案。无数据库迁移或写入。

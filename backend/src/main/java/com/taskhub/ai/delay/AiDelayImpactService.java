@@ -2,6 +2,7 @@ package com.taskhub.ai.delay;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.*;
@@ -25,6 +26,14 @@ public class AiDelayImpactService {
     public record Result(String projectId, int delayWorkdays, Source source, List<Affected> affected,
                          List<Milestone> milestones, List<String> warnings) {}
 
+    public record ChangedTask(String taskId, String title, LocalDate scenarioAEnd, LocalDate scenarioBEnd,
+                              int extraWorkdays) {}
+    public record ChangedMilestone(String taskId, String title, LocalDate targetDate, LocalDate scenarioAProjectedDate,
+                                   LocalDate scenarioBProjectedDate, int scenarioADelayWorkdays, int scenarioBDelayWorkdays) {}
+    public record Comparison(String projectId, String taskId, Result scenarioA, Result scenarioB,
+                             List<ChangedTask> changedTasks, List<ChangedMilestone> changedMilestones, List<String> warnings) {}
+
+    private record Snapshot(List<Task> tasks, List<Edge> edges) {}
     record Task(String id, String title, String status, LocalDate start, LocalDate end, boolean milestone, LocalDate target) {}
     record Edge(String predecessor, String successor, String type) {}
     record Window(LocalDate start, LocalDate end) {}
@@ -36,8 +45,28 @@ public class AiDelayImpactService {
 
     @Transactional(readOnly = true)
     public Result preview(String project, String source, int delay, String actor, boolean admin) {
+        validateDelay(delay);
+        Snapshot snapshot = readSnapshot(project,source,actor,admin);
+        return simulate(project,source,delay,snapshot.tasks(),snapshot.edges());
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Comparison compare(String project, String source, int delayA, int delayB, String actor, boolean admin) {
+        validateDelay(delayA);
+        validateDelay(delayB);
+        if (delayA == delayB) throw new Rejected(400, "方案 A 和方案 B 的延期工作日不能相同");
+        Snapshot snapshot = readSnapshot(project,source,actor,admin);
+        Result a = simulate(project,source,delayA,snapshot.tasks(),snapshot.edges());
+        Result b = simulate(project,source,delayB,snapshot.tasks(),snapshot.edges());
+        return differences(a,b);
+    }
+
+    private static void validateDelay(int value) {
+        if (value < 1 || value > 30) throw new Rejected(400, "延期工作日必须是 1 到 30 的整数");
+    }
+
+    private Snapshot readSnapshot(String project, String source, String actor, boolean admin) {
         if (!validId(project) || !validId(source)) throw new Rejected(400, "请选择有效的项目和任务");
-        if (delay < 1 || delay > 30) throw new Rejected(400, "延期工作日必须是 1 到 30 的整数");
         if (!validId(actor)) throw new Rejected(401, "请先登录");
         boolean authorized = Boolean.TRUE.equals(db.queryForObject("""
             SELECT EXISTS (SELECT 1 FROM projects p WHERE p.project_id=? AND EXISTS (
@@ -66,7 +95,45 @@ public class AiDelayImpactService {
             ORDER BY predecessor.task_id,successor.task_id,d.id LIMIT ?
             """, (rs, row) -> new Edge(rs.getString(1), rs.getString(2), rs.getString(3)), project, project, MAX_EDGES + 1);
         if (edges.size() > MAX_EDGES) throw new Rejected(422, "项目依赖超过 5000 条，无法完整试算");
-        return simulate(project, source, delay, tasks, edges);
+        return new Snapshot(List.copyOf(tasks),List.copyOf(edges));
+    }
+
+    private static Comparison differences(Result a, Result b) {
+        Map<String,Affected> affectedA = new HashMap<>(), affectedB = new HashMap<>();
+        a.affected().forEach(t -> affectedA.put(t.taskId(),t));
+        b.affected().forEach(t -> affectedB.put(t.taskId(),t));
+        Set<String> taskIds = new TreeSet<>(affectedA.keySet());
+        taskIds.addAll(affectedB.keySet());
+        List<ChangedTask> changedTasks = new ArrayList<>();
+        for (String id : taskIds) {
+            Affected taskA = affectedA.get(id), taskB = affectedB.get(id), original = taskA != null ? taskA : taskB;
+            LocalDate endA = taskA == null ? original.originalEnd() : taskA.projectedEnd();
+            LocalDate endB = taskB == null ? original.originalEnd() : taskB.projectedEnd();
+            int extra = (taskB == null ? 0 : taskB.delayWorkdays()) - (taskA == null ? 0 : taskA.delayWorkdays());
+            if (!endA.equals(endB)) changedTasks.add(new ChangedTask(id,original.title(),endA,endB,extra));
+        }
+
+        Map<String,Milestone> breaches = new TreeMap<>();
+        a.milestones().forEach(m -> breaches.put(m.taskId(),m));
+        b.milestones().forEach(m -> breaches.put(m.taskId(),m));
+        List<ChangedMilestone> changedMilestones = new ArrayList<>();
+        for (Milestone m : breaches.values()) {
+            LocalDate endA = projectedMilestone(a,affectedA,affectedB,m.taskId());
+            LocalDate endB = projectedMilestone(b,affectedB,affectedA,m.taskId());
+            if (!endA.equals(endB)) changedMilestones.add(new ChangedMilestone(m.taskId(),m.title(),m.targetDate(),
+                    endA,endB,workdaysToReach(m.targetDate(),endA),workdaysToReach(m.targetDate(),endB)));
+        }
+        Set<String> warnings = new LinkedHashSet<>(a.warnings());
+        warnings.addAll(b.warnings());
+        return new Comparison(a.projectId(),a.source().taskId(),a,b,List.copyOf(changedTasks),
+                List.copyOf(changedMilestones),List.copyOf(warnings));
+    }
+
+    private static LocalDate projectedMilestone(Result scenario, Map<String,Affected> current,
+                                                Map<String,Affected> other, String id) {
+        if (scenario.source().taskId().equals(id)) return scenario.source().projectedEnd();
+        Affected affected = current.get(id);
+        return affected == null ? other.get(id).originalEnd() : affected.projectedEnd();
     }
 
     private static boolean validId(String id) { return id != null && !id.isBlank() && id.length() <= 64; }

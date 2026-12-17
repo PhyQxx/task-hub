@@ -44,9 +44,9 @@ public class AiCapabilityController {
         if (authentication == null || !(authentication.getPrincipal() instanceof LoginUser)) {
             return ApiResponse.error(401, "请先登录");
         }
-        return ApiResponse.success(new Capabilities(workLogDraft, projectRisk, decompose, schedule, copilot, taskUpdate, weeklyReport, delayImpact));
+        return ApiResponse.success(new Capabilities(workLogDraft, projectRisk, decompose, schedule, copilot, taskUpdate, weeklyReport, delayImpact, delayImpact));
     }
 
     public record Capabilities(boolean workLogDraft, boolean projectRisk, boolean decompose, boolean schedule, boolean copilot, boolean taskUpdate,
-                               boolean weeklyReport, boolean delayImpact) {}
+                               boolean weeklyReport, boolean delayImpact, boolean delayCompare) {}
 }

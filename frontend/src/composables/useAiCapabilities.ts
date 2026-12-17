@@ -11,6 +11,7 @@ const disabled: AiCapabilities = {
   taskUpdate: false,
   weeklyReport: false,
   delayImpact: false,
+  delayCompare: false,
 }
 
 export function useAiCapabilities() {
@@ -36,6 +37,7 @@ export function useAiCapabilities() {
               taskUpdate: data?.taskUpdate === true,
               weeklyReport: data?.weeklyReport === true,
               delayImpact: data?.delayImpact === true,
+              delayCompare: data?.delayCompare === true,
             }
           }
         })

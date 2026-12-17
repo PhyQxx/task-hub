@@ -7,7 +7,7 @@ import AiAssistant from '../AiAssistant.vue'
 import { useAiAssistantStore } from '@/stores/aiAssistant'
 import { useAuthStore, useProjectStore, useTaskStore, useGanttStore } from '@/stores'
 import { aiWorkspaceApi } from '@/api/aiWorkspace'
-import { aiApi, type AiCapabilities, type DelayImpactPreview } from '@/api/ai'
+import { aiApi, type AiCapabilities, type DelayImpactPreview, type DelayComparePreview } from '@/api/ai'
 
 import { ElDatePicker } from 'element-plus'
 import type { Task } from '@/types'
@@ -39,6 +39,7 @@ vi.mock('@/api/ai', async (importOriginal) => ({
     taskUpdateCommit: vi.fn(),
     weeklyReportPreview: vi.fn(),
     delayImpactPreview: vi.fn(),
+    delayComparePreview: vi.fn(),
   },
 }))
 vi.mock('element-plus', async (importOriginal) => ({
@@ -806,5 +807,185 @@ describe('延期推演只读预览', () => {
     await flushPromises()
     expect(wrapper!.get('.delay-error').text()).toContain('与当前选择不一致')
     expect(wrapper!.find('.delay-result').exists()).toBe(false)
+  })
+})
+
+describe('延期方案对比', () => {
+  const delay = {
+    workLogDraft: false, projectRisk: false, decompose: false, schedule: false, copilot: false, delayImpact: true,
+  }
+  const enabled = { ...delay, delayCompare: true }
+  const makeTask = (taskId: string, title: string, projectId: string): Task => ({
+    id: taskId, taskId, title, projectId, progress: 20, status: 'IN_PROGRESS',
+    priority: 'MEDIUM', createdAt: '', updatedAt: '',
+  })
+  const scenario = (days: number, end: string): DelayImpactPreview => ({
+    projectId: 'P1',
+    delayWorkdays: days,
+    source: { taskId: 'TT-1', title: '设计交接', originalStart: null, originalEnd: '2026-11-16', projectedStart: null, projectedEnd: end },
+    affected: [
+      { taskId: 'TT-2', title: '<img src=x> 交付', originalStart: '2026-11-17', originalEnd: '2026-11-18',
+        projectedStart: end, projectedEnd: end, delayWorkdays: days, viaTaskIds: ['TT-1'] },
+    ],
+    milestones: days > 2 ? [{ taskId: 'TT-3', title: '上线', targetDate: '2026-11-18', projectedDate: end, delayWorkdays: 3 }] : [],
+    warnings: ['共同限制'],
+  })
+  const comparison = (reverse = false): DelayComparePreview => {
+    const short = scenario(2, '2026-11-18')
+    const long = scenario(5, '2026-11-23')
+    const [a, b] = reverse ? [long, short] : [short, long]
+    return {
+      projectId: 'P1', taskId: 'TT-1', scenarioA: a, scenarioB: b,
+      changedTasks: [{
+        taskId: 'TT-2', title: '<img src=x> 交付', scenarioAEnd: a.source.projectedEnd, scenarioBEnd: b.source.projectedEnd,
+        extraWorkdays: reverse ? -3 : 3,
+      }],
+      changedMilestones: [{
+        taskId: 'TT-3', title: '上线', targetDate: '2026-11-18',
+        scenarioAProjectedDate: a.source.projectedEnd, scenarioBProjectedDate: b.source.projectedEnd,
+        scenarioADelayWorkdays: reverse ? 3 : 0, scenarioBDelayWorkdays: reverse ? 0 : 3,
+      }],
+      warnings: ['共同限制', '部分下游路径日期缺失。'],
+    }
+  }
+  const button = (label: string) => wrapper!.findAll('button').find((b) => b.text() === label)!
+  const submit = () => wrapper!.get('form.delay-controls').trigger('submit')
+  const enter = async () => {
+    useTaskStore().tasks = [
+      makeTask('TT-1', '设计交接', 'P1'),
+      makeTask('TT-2', '<img src=x> 交付', 'P1'),
+      makeTask('TT-9', '另一个项目', 'P2'),
+    ]
+    await openPanel()
+    await button('延期推演').trigger('click')
+    await selectTask('TT-1')
+  }
+  const selectTask = async (id: string) => {
+    wrapper!.getComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', id)
+    await nextTick()
+  }
+  const setDays = async (index: number, value: number | undefined) => {
+    wrapper!.findAllComponents({ name: 'ElInputNumber' })[index]!.vm.$emit('update:modelValue', value)
+    await nextTick()
+  }
+
+  it('旧后端只保留单方案入口和原请求', async () => {
+    await setup('viewer', delay)
+    await enter()
+    expect(button('对比两个方案')).toBeUndefined()
+    vi.mocked(aiApi.delayImpactPreview).mockResolvedValue(ok(scenario(1, '2026-11-17')))
+    await submit()
+    await flushPromises()
+    expect(aiApi.delayImpactPreview).toHaveBeenCalledExactlyOnceWith({ projectId: 'P1', taskId: 'TT-1', delayWorkdays: 1 }, expect.any(AbortSignal))
+    expect(aiApi.delayComparePreview).not.toHaveBeenCalled()
+    expect(wrapper!.text()).toContain('2026-11-16 → 2026-11-17')
+  })
+
+  it('查看者通过显式入口对比反序 A/B，展示差异、去重警告并打开项目依据', async () => {
+    await setup('viewer', enabled)
+    await enter()
+    expect(aiApi.delayComparePreview).not.toHaveBeenCalled()
+    await button('对比两个方案').trigger('click')
+    await setDays(0, 5)
+    await setDays(1, 2)
+    vi.mocked(aiApi.delayComparePreview).mockResolvedValue(ok(comparison(true)))
+    await submit()
+    await flushPromises()
+    expect(aiApi.delayComparePreview).toHaveBeenCalledExactlyOnceWith({
+      projectId: 'P1', taskId: 'TT-1', delayWorkdaysA: 5, delayWorkdaysB: 2,
+    }, expect.any(AbortSignal))
+    const overview = wrapper!.get('.delay-compare-summary').text()
+    expect(overview).toContain('方案 A · 5 工作日')
+    expect(overview).toContain('方案 B · 2 工作日')
+    expect(overview).toContain('源任务完成：2026-11-23')
+    expect(wrapper!.text()).toContain('B 相对 A：-3 工作日')
+    expect(wrapper!.text()).toContain('固定目标日：2026-11-18')
+    expect(wrapper!.text()).toContain('未超出目标')
+    expect(wrapper!.get('[aria-label="对比限制"]').findAll('li')).toHaveLength(2)
+    const evidence = wrapper!.get('button[aria-label="查看任务：<img src=x> 交付"]')
+    expect(evidence.text()).toBe('<img src=x> 交付')
+    expect(wrapper!.find('.delay-impact img').exists()).toBe(false)
+    const onOpen = vi.fn()
+    window.addEventListener('cmd-open-task', onOpen, { once: true })
+    await evidence.trigger('click')
+    expect(onOpen.mock.calls[0]?.[0].detail).toEqual({ taskId: 'TT-2', manual: false, noticeProjectId: 'P1' })
+    expect(aiWorkspaceApi.commit).not.toHaveBeenCalled()
+    expect(aiApi.taskUpdateCommit).not.toHaveBeenCalled()
+    expect(aiApi.delayImpactPreview).not.toHaveBeenCalled()
+  })
+
+  it('拒绝相同、非整数及超限值，也不会使用其他项目的任务', async () => {
+    await setup('owner', enabled)
+    await enter()
+    await button('对比两个方案').trigger('click')
+    for (const invalid of [0, 31, 2.5, 2, undefined]) {
+      await setDays(1, invalid)
+      expect(button('生成方案对比').attributes('disabled')).toBeDefined()
+      await submit()
+    }
+    await setDays(0, 1)
+    await setDays(1, 30)
+    await selectTask('TT-9')
+    await submit()
+    expect(aiApi.delayComparePreview).not.toHaveBeenCalled()
+    await selectTask('TT-1')
+    vi.mocked(aiApi.delayComparePreview).mockResolvedValue(ok({
+      ...comparison(),
+      scenarioA: scenario(1, '2026-11-17'),
+      scenarioB: scenario(30, '2026-12-28'),
+      changedTasks: [], changedMilestones: [],
+    }))
+    await submit()
+    await flushPromises()
+    expect(aiApi.delayComparePreview).toHaveBeenCalledExactlyOnceWith({
+      projectId: 'P1', taskId: 'TT-1', delayWorkdaysA: 1, delayWorkdaysB: 30,
+    }, expect.any(AbortSignal))
+    expect(wrapper!.text()).toContain('未发现下游任务完成日期差异')
+    expect(wrapper!.text()).toContain('未发现固定里程碑超期情况的差异')
+  })
+
+  it('阻止并发重复提交；参数、模式或项目变更取消请求，不显示旧方案', async () => {
+    const { projects, store } = await setup('viewer', enabled)
+    await enter()
+    await button('对比两个方案').trigger('click')
+    const changes = [
+      () => setDays(1, 3),
+      () => selectTask('TT-2'),
+      () => button('单方案推演').trigger('click'),
+      () => projects.selectProject('P2'),
+    ]
+    for (const [index, effect] of changes.entries()) {
+      if (index === 3) await button('对比两个方案').trigger('click')
+      let resolve!: (x: ReturnType<typeof ok<DelayComparePreview>>) => void
+      vi.mocked(aiApi.delayComparePreview).mockImplementationOnce(() => new Promise((r) => { resolve = r }))
+      await submit()
+      await submit()
+      expect(aiApi.delayComparePreview).toHaveBeenCalledTimes(index + 1)
+      const [, signal] = vi.mocked(aiApi.delayComparePreview).mock.calls.at(-1)!
+      await effect()
+      expect(signal.aborted).toBe(true)
+      resolve(ok(comparison()))
+      await flushPromises()
+      expect(wrapper!.find('.delay-compare-summary').exists()).toBe(false)
+    }
+    expect(store.delayImpactOpen).toBe(false)
+  })
+
+  it('不显示场景响应顺序与输入不一致的结果，旧接口错误仍可切回单方案', async () => {
+    await setup('owner', enabled)
+    await enter()
+    await button('对比两个方案').trigger('click')
+    vi.mocked(aiApi.delayComparePreview).mockResolvedValueOnce(ok(comparison(true)))
+    await submit()
+    await flushPromises()
+    expect(wrapper!.get('.delay-error').text()).toContain('与当前选择不一致')
+    expect(wrapper!.find('.delay-compare-summary').exists()).toBe(false)
+    vi.mocked(aiApi.delayComparePreview).mockRejectedValueOnce(Object.assign(new Error('当前服务暂不提供方案对比'), { status: 404 }))
+    await submit()
+    await flushPromises()
+    expect(wrapper!.get('.delay-error').text()).toContain('当前服务暂不提供方案对比')
+    await button('单方案推演').trigger('click')
+    expect(button('生成延期预览').attributes('disabled')).toBeUndefined()
+    expect(wrapper!.find('.delay-error').exists()).toBe(false)
   })
 })
