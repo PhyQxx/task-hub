@@ -7,9 +7,10 @@ import AiAssistant from '../AiAssistant.vue'
 import { useAiAssistantStore } from '@/stores/aiAssistant'
 import { useAuthStore, useProjectStore, useTaskStore, useGanttStore } from '@/stores'
 import { aiWorkspaceApi } from '@/api/aiWorkspace'
-import { aiApi, type AiCapabilities } from '@/api/ai'
+import { aiApi, type AiCapabilities, type DelayImpactPreview } from '@/api/ai'
 
 import { ElDatePicker } from 'element-plus'
+import type { Task } from '@/types'
 import type { WeeklyReportPreview } from '@/api/ai'
 
 const push = vi.fn().mockResolvedValue(undefined)
@@ -37,6 +38,7 @@ vi.mock('@/api/ai', async (importOriginal) => ({
     taskUpdatePreview: vi.fn(),
     taskUpdateCommit: vi.fn(),
     weeklyReportPreview: vi.fn(),
+    delayImpactPreview: vi.fn(),
   },
 }))
 vi.mock('element-plus', async (importOriginal) => ({
@@ -651,5 +653,158 @@ describe('项目周报只读预览', () => {
     await button('项目周报').trigger('click')
     expect(wrapper!.text()).toContain('LIMS v12.1 · 周一至周日')
     expect(wrapper!.find('textarea#weekly-draft').exists()).toBe(false)
+  })
+})
+
+describe('延期推演只读预览', () => {
+  const off = { workLogDraft: false, projectRisk: false, decompose: false, schedule: false, copilot: false }
+  const delay = { ...off, delayImpact: true }
+  const createTask = (taskId: string, title: string, projectId = 'P1', status: Task['status'] = 'TODO'): Task => ({
+    id: taskId, taskId, title, projectId, progress: 0, status, priority: 'MEDIUM', createdAt: '', updatedAt: '',
+  })
+  const response = (days = 2): DelayImpactPreview => ({
+    projectId: 'P1', delayWorkdays: days,
+    source: { taskId: 'TT-1', title: '设计交接', originalStart: null, originalEnd: '2026-11-16', projectedStart: null, projectedEnd: '2026-11-18' },
+    affected: [
+      { taskId: 'TT-2', title: '<img src=x> 联调', originalStart: '2026-11-17', originalEnd: '2026-11-18',
+        projectedStart: '2026-11-19', projectedEnd: '2026-11-20', delayWorkdays: 2, viaTaskIds: ['TT-1'] },
+    ],
+    milestones: [{ taskId: 'TT-3', title: '发布目标', targetDate: '2026-11-19', projectedDate: '2026-11-20', delayWorkdays: 1 }],
+    warnings: ['检测到不完整的任务计划。'],
+  })
+  const button = (label: string) => wrapper!.findAll('button').find((b) => b.text() === label)!
+  const submit = () => wrapper!.get('form.delay-controls').trigger('submit')
+  const openDelay = async () => {
+    useTaskStore().tasks = [
+      createTask('TT-1', '设计交接'), createTask('TT-2', '<img src=x> 联调'), createTask('TT-3', '发布目标'),
+      createTask('TT-4', '已完成', 'P1', 'DONE'), createTask('TT-5', '其他项目', 'P2'),
+    ]
+    await openPanel()
+    await button('延期推演').trigger('click')
+  }
+  const selectTask = async (id: string) => {
+    wrapper!.getComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', id)
+    await nextTick()
+  }
+  const selectDays = async (value: number | undefined) => {
+    wrapper!.getComponent({ name: 'ElInputNumber' }).vm.$emit('update:modelValue', value)
+    await nextTick()
+  }
+
+  it('旧后端未开启能力时不显示入口；未选项目也不请求', async () => {
+    const { store } = await setup('viewer', allOn)
+    await openPanel()
+    expect(button('延期推演')).toBeUndefined()
+    expect(store.openDelayImpact()).toBe(false)
+    expect(aiApi.delayImpactPreview).not.toHaveBeenCalled()
+  })
+
+  it('查看者只对当前项目未完成任务生成预览并打开只读依据，不调用写接口', async () => {
+    const { projects, store } = await setup('viewer', delay)
+    projects.selectProject('')
+    expect(store.available).toBe(false)
+    projects.selectProject('P1')
+    await openDelay()
+    await submit()
+    await selectTask('TT-4')
+    await submit()
+    await selectTask('TT-5')
+    await submit()
+    expect(aiApi.delayImpactPreview).not.toHaveBeenCalled()
+    await selectTask('TT-1')
+    await selectDays(2)
+    vi.mocked(aiApi.delayImpactPreview).mockResolvedValue(ok(response()))
+    await submit()
+    await flushPromises()
+    expect(aiApi.delayImpactPreview).toHaveBeenCalledExactlyOnceWith({
+      projectId: 'P1', taskId: 'TT-1', delayWorkdays: 2,
+    }, expect.any(AbortSignal))
+    expect(wrapper!.text()).toContain('未设置 → 未设置')
+    expect(wrapper!.text()).toContain('2026-11-16 → 2026-11-18')
+    expect(wrapper!.text()).toContain('目标日：2026-11-19 · 推演日期：2026-11-20')
+    expect(wrapper!.text()).toContain('依赖：设计交接')
+    expect(wrapper!.text()).toContain('检测到不完整的任务计划。')
+    const evidence = wrapper!.get('button[aria-label="查看任务：<img src=x> 联调"]')
+    expect(evidence.text()).toBe('<img src=x> 联调')
+    expect(wrapper!.find('.delay-impact img').exists()).toBe(false)
+    const onOpen = vi.fn()
+    window.addEventListener('cmd-open-task', onOpen, { once: true })
+    await evidence.trigger('click')
+    expect(onOpen.mock.calls[0]?.[0].detail).toEqual({ taskId: 'TT-2', manual: false, noticeProjectId: 'P1' })
+    expect(aiApi.taskUpdateCommit).not.toHaveBeenCalled()
+    expect(aiWorkspaceApi.commit).not.toHaveBeenCalled()
+  })
+
+  it('只提交 1 至 30 的整数并如实呈现未发现影响和警告', async () => {
+    await setup('viewer', delay)
+    await openDelay()
+    await selectTask('TT-1')
+    for (const days of [0, 31, 1.5, undefined]) {
+      await selectDays(days)
+      expect(button('生成延期预览').attributes('disabled')).toBeDefined()
+      await submit()
+    }
+    expect(aiApi.delayImpactPreview).not.toHaveBeenCalled()
+    for (const days of [1, 30]) {
+      await selectDays(days)
+      vi.mocked(aiApi.delayImpactPreview).mockResolvedValue(ok({ ...response(days), affected: [], milestones: [] }))
+      await submit()
+      await flushPromises()
+      expect(aiApi.delayImpactPreview).toHaveBeenLastCalledWith({
+        projectId: 'P1', taskId: 'TT-1', delayWorkdays: days,
+      }, expect.any(AbortSignal))
+    }
+    expect(wrapper!.text()).toContain('未发现需要推迟的下游任务')
+    expect(wrapper!.text()).toContain('未发现会超过固定目标的里程碑')
+    expect(wrapper!.text()).toContain('检测到不完整的任务计划。')
+  })
+
+  it('切换天数、任务、项目或撤回查看权限后中止旧请求，不显示旧结果', async () => {
+    const { projects, store } = await setup('viewer', delay)
+    await openDelay()
+    await selectTask('TT-1')
+    const changes = [
+      () => selectDays(2),
+      () => selectTask('TT-2'),
+      () => projects.selectProject('P2'),
+    ]
+    for (const change of changes) {
+      let resolve!: (result: ReturnType<typeof ok<DelayImpactPreview>>) => void
+      vi.mocked(aiApi.delayImpactPreview).mockImplementationOnce(() => new Promise((r) => { resolve = r }))
+      await submit()
+      const last = vi.mocked(aiApi.delayImpactPreview).mock.calls.at(-1)!
+      await change()
+      expect(last[1].aborted).toBe(true)
+      resolve(ok(response(last[0].delayWorkdays)))
+      await flushPromises()
+      expect(wrapper!.find('.delay-result').exists()).toBe(false)
+    }
+    expect(store.delayImpactOpen).toBe(false)
+    projects.selectProject('P1')
+    await button('延期推演').trigger('click')
+    await selectTask('TT-1')
+    vi.mocked(aiApi.delayImpactPreview).mockImplementationOnce(() => new Promise(() => {}))
+    await submit()
+    const last = vi.mocked(aiApi.delayImpactPreview).mock.calls.at(-1)!
+    const auth = useAuthStore()
+    auth.setProjectRoles({})
+    auth.setProjectRole('', 'P1')
+    expect(last[1].aborted).toBe(true)
+    expect(store.delayImpactOpen).toBe(false)
+  })
+
+  it('显示后端循环依赖拒绝原因并忽略不匹配的回执', async () => {
+    await setup('owner', delay)
+    await openDelay()
+    await selectTask('TT-1')
+    vi.mocked(aiApi.delayImpactPreview).mockRejectedValueOnce(Object.assign(new Error('存在循环依赖，无法推演。'), { status: 422 }))
+    await submit()
+    await flushPromises()
+    expect(wrapper!.get('.delay-error').text()).toBe('存在循环依赖，无法推演。')
+    vi.mocked(aiApi.delayImpactPreview).mockResolvedValueOnce(ok({ ...response(1), projectId: 'P2' }))
+    await submit()
+    await flushPromises()
+    expect(wrapper!.get('.delay-error').text()).toContain('与当前选择不一致')
+    expect(wrapper!.find('.delay-result').exists()).toBe(false)
   })
 })

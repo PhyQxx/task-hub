@@ -18,6 +18,7 @@ public class AiCapabilityController {
     private final boolean copilot;
     private final boolean taskUpdate;
     private final boolean weeklyReport;
+    private final boolean delayImpact;
 
     public AiCapabilityController(
             @Value("${taskhub.ai.worklog-enabled:${TASKHUB_AI_WORKLOG_ENABLED:false}}") boolean workLogDraft,
@@ -26,7 +27,8 @@ public class AiCapabilityController {
             @Value("${taskhub.ai.schedule-enabled:${TASKHUB_AI_SCHEDULE_ENABLED:false}}") boolean schedule,
             @Value("${taskhub.ai.copilot-enabled:${TASKHUB_AI_COPILOT_ENABLED:false}}") boolean copilot,
             @Value("${taskhub.ai.task-update-enabled:${TASKHUB_AI_TASK_UPDATE_ENABLED:false}}") boolean taskUpdate,
-            @Value("${taskhub.ai.weekly-report-enabled:${TASKHUB_AI_WEEKLY_REPORT_ENABLED:false}}") boolean weeklyReport) {
+            @Value("${taskhub.ai.weekly-report-enabled:${TASKHUB_AI_WEEKLY_REPORT_ENABLED:false}}") boolean weeklyReport,
+            @Value("${taskhub.ai.delay-impact-enabled:${TASKHUB_AI_DELAY_IMPACT_ENABLED:false}}") boolean delayImpact) {
         this.workLogDraft = workLogDraft;
         this.projectRisk = projectRisk;
         this.decompose = decompose;
@@ -34,6 +36,7 @@ public class AiCapabilityController {
         this.copilot = copilot;
         this.taskUpdate = taskUpdate;
         this.weeklyReport = weeklyReport;
+        this.delayImpact = delayImpact;
     }
 
     @GetMapping("/capabilities")
@@ -41,9 +44,9 @@ public class AiCapabilityController {
         if (authentication == null || !(authentication.getPrincipal() instanceof LoginUser)) {
             return ApiResponse.error(401, "请先登录");
         }
-        return ApiResponse.success(new Capabilities(workLogDraft, projectRisk, decompose, schedule, copilot, taskUpdate, weeklyReport));
+        return ApiResponse.success(new Capabilities(workLogDraft, projectRisk, decompose, schedule, copilot, taskUpdate, weeklyReport, delayImpact));
     }
 
     public record Capabilities(boolean workLogDraft, boolean projectRisk, boolean decompose, boolean schedule, boolean copilot, boolean taskUpdate,
-                               boolean weeklyReport) {}
+                               boolean weeklyReport, boolean delayImpact) {}
 }

@@ -31,7 +31,18 @@
         {{ store.status }}
       </div>
     </div>
-    <div class="ai-head-actions">
+    <div class="ai-head-actions" :class="{ 'ai-head-actions-wrap': store.canDelayImpact }">
+      <button
+        v-if="store.canDelayImpact"
+        type="button"
+        class="ai-pill"
+        :class="{ accent: store.delayImpactOpen }"
+        :aria-pressed="store.delayImpactOpen"
+        :disabled="store.busy || store.taskUpdateLocked"
+        @click="store.delayImpactOpen ? store.closeDelayImpact() : store.openDelayImpact()"
+      >
+        延期推演
+      </button>
       <button
         v-if="store.canWeeklyReport"
         type="button"
@@ -57,7 +68,7 @@
       <button
         type="button"
         class="ai-pill"
-        v-if="!store.taskUpdateOpen && !store.weeklyReportOpen"
+        v-if="!store.taskUpdateOpen && !store.weeklyReportOpen && !store.delayImpactOpen"
         data-ai-catalog
         :aria-expanded="store.catalogOpen"
         @click="store.toggleCatalog()"
@@ -67,7 +78,7 @@
       <button
         type="button"
         class="icon-btn"
-        v-if="!store.taskUpdateOpen && !store.weeklyReportOpen"
+        v-if="!store.taskUpdateOpen && !store.weeklyReportOpen && !store.delayImpactOpen"
         aria-label="新对话"
         title="新对话"
         :disabled="store.busy || !store.hasConversation"
@@ -101,3 +112,11 @@ const projectName = computed(() =>
   store.projectId ? projects.currentProject?.name || '当前项目' : '全部项目 · 未选择',
 )
 </script>
+
+<style scoped>
+.ai-head-actions-wrap {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+</style>

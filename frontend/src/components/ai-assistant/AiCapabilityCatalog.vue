@@ -50,6 +50,19 @@
           </button>
         </div>
       </article>
+      <article v-if="store.delayImpactEnabled" class="ai-cap" :class="{ off: !store.canDelayImpact }">
+        <span class="ai-cap-icon" aria-hidden="true"><HubIcon name="magic" :size="17" /></span>
+        <div>
+          <strong>延期推演</strong>
+          <p>模拟单项任务延期后对下游任务与固定里程碑的影响，不会改动排期。</p>
+        </div>
+        <div class="ai-cap-side">
+          <span class="ai-tag read">{{ store.canDelayImpact ? '只读' : store.projectId ? '需项目权限' : '选择项目后可用' }}</span>
+          <button v-if="store.canDelayImpact" type="button" class="ai-card-btn quiet" @click="store.openDelayImpact()">
+            试试
+          </button>
+        </div>
+      </article>
       <p class="ai-cap-quote">任务名称和被明确提交的描述可能发给已批准的模型。请不要粘贴密钥或未获准的内容。</p>
     </div>
   </div>

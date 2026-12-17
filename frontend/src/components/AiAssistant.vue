@@ -24,6 +24,7 @@
       <AiAssistantHeader />
       <AiTaskUpdatePanel v-if="store.taskUpdateOpen" :key="store.taskUpdateScope" />
       <AiWeeklyReportPanel v-else-if="store.weeklyReportOpen" :key="store.weeklyReportScope" />
+      <AiDelayImpactPanel v-else-if="store.delayImpactOpen" :key="store.delayImpactScope" />
       <template v-else>
         <AiMessageList v-if="store.hasConversation" />
         <AiWelcome v-else />
@@ -44,6 +45,7 @@ import AiComposer from './ai-assistant/AiComposer.vue'
 import AiCapabilityCatalog from './ai-assistant/AiCapabilityCatalog.vue'
 import AiTaskUpdatePanel from './ai-assistant/AiTaskUpdatePanel.vue'
 import AiWeeklyReportPanel from './ai-assistant/AiWeeklyReportPanel.vue'
+import AiDelayImpactPanel from './ai-assistant/AiDelayImpactPanel.vue'
 
 const store = useAiAssistantStore()
 const fab = ref<HTMLButtonElement>()

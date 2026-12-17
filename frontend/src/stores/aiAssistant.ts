@@ -271,6 +271,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   const catalogOpen = ref(false)
   const busy = ref(false)
   const status = ref('')
+  const delayImpactOpen = ref(false)
   const weeklyReportOpen = ref(false)
   const taskUpdateOpen = ref(false)
   const taskUpdateCommitState = ref<'idle' | 'sending' | 'uncertain'>('idle')
@@ -291,6 +292,12 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         .flatMap((chat) => chat.messages)
         .filter((message) => isPendingDraft(message.card)).length,
   )
+  const delayImpactEnabled = computed(() => capabilities.value.delayImpact === true)
+  const canDelayImpact = computed(
+    () => auth.isLoggedIn && !!projectId.value && delayImpactEnabled.value &&
+      ['admin', 'owner', 'member', 'viewer'].includes(roleOf(projectId.value)),
+  )
+  const delayImpactScope = computed(() => JSON.stringify([auth.memberId, projectId.value]))
   const weeklyReportEnabled = computed(() => capabilities.value.weeklyReport === true)
   const canWeeklyReport = computed(
     () => auth.isLoggedIn && !!projectId.value && weeklyReportEnabled.value &&
@@ -313,8 +320,8 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   const available = computed(
     () =>
       auth.isLoggedIn &&
-      (canTaskUpdate.value || canWeeklyReport.value ||
-        Object.entries(capabilities.value).some(([key, value]) => key !== 'taskUpdate' && key !== 'weeklyReport' && value)),
+      (canTaskUpdate.value || canWeeklyReport.value || canDelayImpact.value ||
+        Object.entries(capabilities.value).some(([key, value]) => key !== 'taskUpdate' && key !== 'weeklyReport' && key !== 'delayImpact' && value)),
   )
   const projectItems = computed(() => [
     { id: '', label: '全部项目' },
@@ -323,7 +330,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   const welcomeText = computed(() => {
     if (!projectId.value) return '选择项目后，可以问答、建单、查风险、起草日志。'
     const usable = AI_CAPABILITIES.filter((c) => can(c.key))
-    const actions = [...usable.map((c) => c.short), ...(canWeeklyReport.value ? ['起草项目周报'] : [])]
+    const actions = [...usable.map((c) => c.short), ...(canWeeklyReport.value ? ['起草项目周报'] : []), ...(canDelayImpact.value ? ['推演延期影响'] : [])]
     if (!actions.length) return '当前项目没有可用的 AI 能力。'
     const writes = usable.some((c) => c.write)
     return `可以${actions.join('、')}。${
@@ -343,6 +350,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       rememberTaskUpdateVerification(before)
       closeTaskUpdate(true)
       closeWeeklyReport()
+      closeDelayImpact()
       ensureChat(id)
     },
     { flush: 'sync', immediate: true },
@@ -354,6 +362,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       stop()
       closeTaskUpdate(true)
       closeWeeklyReport()
+      closeDelayImpact()
       taskUpdateReviewProjects.value = []
       open.value = false
       catalogOpen.value = false
@@ -438,6 +447,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
 
   function openWeeklyReport(): boolean {
     if (!canWeeklyReport.value || busy.value || !closeTaskUpdate()) return false
+    closeDelayImpact()
     weeklyReportOpen.value = true
     catalogOpen.value = false
     open.value = true
@@ -445,6 +455,22 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   }
   function closeWeeklyReport() {
     weeklyReportOpen.value = false
+  }
+
+  watch(canDelayImpact, (allowed) => {
+    if (!allowed) closeDelayImpact()
+  }, { flush: 'sync' })
+
+  function openDelayImpact(): boolean {
+    if (!canDelayImpact.value || busy.value || !closeTaskUpdate()) return false
+    closeWeeklyReport()
+    delayImpactOpen.value = true
+    catalogOpen.value = false
+    open.value = true
+    return true
+  }
+  function closeDelayImpact() {
+    delayImpactOpen.value = false
   }
 
   function rememberTaskUpdateVerification(id?: string) {
@@ -458,6 +484,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   function openTaskUpdate(target?: { taskId: string; title: string }): boolean {
     if (!canTaskUpdate.value || busy.value || taskUpdateLocked.value) return false
     closeWeeklyReport()
+    closeDelayImpact()
     taskUpdateTarget.value = target
     taskUpdateOpen.value = true
     catalogOpen.value = false
@@ -475,6 +502,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   function closePanel() {
     if (!closeTaskUpdate()) return
     closeWeeklyReport()
+    closeDelayImpact()
     open.value = false
     catalogOpen.value = false
     stop()
@@ -866,6 +894,12 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     hasConversation,
     pendingCount,
     available,
+    canDelayImpact,
+    delayImpactEnabled,
+    delayImpactOpen,
+    delayImpactScope,
+    openDelayImpact,
+    closeDelayImpact,
     canWeeklyReport,
     weeklyReportEnabled,
     weeklyReportOpen,

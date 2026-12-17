@@ -10,6 +10,7 @@ const disabled: AiCapabilities = {
   copilot: false,
   taskUpdate: false,
   weeklyReport: false,
+  delayImpact: false,
 }
 
 export function useAiCapabilities() {
@@ -34,6 +35,7 @@ export function useAiCapabilities() {
               copilot: data?.copilot === true,
               taskUpdate: data?.taskUpdate === true,
               weeklyReport: data?.weeklyReport === true,
+              delayImpact: data?.delayImpact === true,
             }
           }
         })
