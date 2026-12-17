@@ -1,6 +1,7 @@
 package com.taskhub.service;
 
 import com.alibaba.fastjson2.JSON;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.taskhub.entity.Member;
 import com.taskhub.entity.Task;
 import com.taskhub.entity.TaskDependency;
@@ -45,7 +46,7 @@ public class ScheduleService {
         task.setStartDate(newStartDate);
         task.setEndDate(newEndDate);
         task.setDuration(newDuration);
-        taskMapper.updateById(task);
+        updateScheduleDates(task, true);
 
         if (autoReschedule) {
             // Cascade downstream tasks
@@ -61,7 +62,7 @@ public class ScheduleService {
 
                 downstreamTask.setStartDate(newDownstreamStart);
                 downstreamTask.setEndDate(newDownstreamEnd);
-                taskMapper.updateById(downstreamTask);
+                updateScheduleDates(downstreamTask, false);
                 rescheduled.add(item);
             }
         }
@@ -69,6 +70,14 @@ public class ScheduleService {
         result.setRescheduled(rescheduled);
         result.setCascaded(rescheduled.size());
         return result;
+    }
+
+    private void updateScheduleDates(Task task, boolean durationChanged) {
+        var update = new UpdateWrapper<Task>().eq("id", task.getId()).eq("project_id", task.getProjectId())
+                .set("start_date", task.getStartDate()).set("end_date", task.getEndDate())
+                .set("updated_at", java.time.LocalDateTime.now());
+        if (durationChanged) update.set("duration", task.getDuration());
+        taskMapper.update(null, update);
     }
 
     private List<Task> getDownstream(String taskId, String projectId) {

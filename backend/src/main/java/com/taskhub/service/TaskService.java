@@ -2,6 +2,7 @@ package com.taskhub.service;
 
 import com.alibaba.fastjson2.JSON;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.taskhub.dto.TaskCreateDTO;
 import com.taskhub.dto.TaskUpdateDTO;
 import com.taskhub.entity.Task;
@@ -15,6 +16,8 @@ import com.taskhub.ws.GanttWebSocketHandler;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -68,13 +71,15 @@ public class TaskService {
         return task;
     }
 
+    @Transactional
     public Task update(String taskId, TaskUpdateDTO dto, String operator) {
         // Batch mode via PUT /tasks/{taskId}?taskIds=...
         if (dto != null && dto.getTaskIds() != null && !dto.getTaskIds().isEmpty()) {
             batchUpdate(dto.getTaskIds(), dto.getStatus(), dto.getAssigneeId(), dto.getPriority());
             return null;
         }
-        Task task = getById(taskId);
+        if (dto == null) throw new IllegalArgumentException("Task update is required");
+        Task task = taskMapper.selectOne(new QueryWrapper<Task>().eq("task_id", taskId).last("FOR UPDATE"));
         if (task == null) throw new RuntimeException("Task not found: " + taskId);
 
         if (dto.getTitle() != null) task.setTitle(dto.getTitle());
@@ -96,9 +101,9 @@ public class TaskService {
         if (dto.getStatus() != null) {
             String oldStatus = task.getStatus();
             task.setStatus(dto.getStatus());
-            if (!oldStatus.equals(dto.getStatus())) {
+            if (!Objects.equals(oldStatus, dto.getStatus())) {
                 saveHistory(taskId, operator, "status_change",
-                    JSON.toJSONString(Map.of("from", oldStatus, "to", dto.getStatus())));
+                    JSON.toJSONString(statusDetail(oldStatus, dto.getStatus())));
             }
         }
         if (dto.getPriority() != null) task.setPriority(dto.getPriority());
@@ -108,10 +113,45 @@ public class TaskService {
         if (dto.getTags() != null) task.setTags(JSON.toJSONString(dto.getTags()));
 
         task.setUpdatedAt(LocalDateTime.now());
-        taskMapper.updateById(task);
+        var update = new UpdateWrapper<Task>().eq("id", task.getId()).set("updated_at", task.getUpdatedAt());
+        if (dto.getTitle() != null) update.set("title", task.getTitle());
+        if (dto.getDescription() != null) update.set("description", task.getDescription());
+        if (dto.getAssigneeId() != null) update.set("assignee_id", task.getAssigneeId());
+        if (dto.getProjectId() != null) update.set("project_id", task.getProjectId());
+        if (dto.getStartDate() != null) update.set("start_date", task.getStartDate());
+        if (dto.getEndDate() != null) update.set("end_date", task.getEndDate());
+        if (dto.getEstimatedHours() != null) update.set("estimated_hours", task.getEstimatedHours());
+        if (dto.getProgress() != null) update.set("progress", task.getProgress());
+        if (dto.getStatus() != null) update.set("status", task.getStatus());
+        if (dto.getPriority() != null) update.set("priority", task.getPriority());
+        if (dto.getBlockedReason() != null) update.set("blocked_reason", task.getBlockedReason());
+        if (dto.getIsMilestone() != null) update.set("is_milestone", task.getIsMilestone());
+        if (dto.getMilestoneDate() != null) update.set("milestone_date", task.getMilestoneDate());
+        if (dto.getTags() != null) update.set("tags", task.getTags());
+        if (dto.getStartDate() != null || dto.getEndDate() != null || dto.getDuration() != null)
+            update.set("duration", task.getDuration());
+        if (taskMapper.update(null, update) != 1) throw new IllegalStateException("Task update failed: " + taskId);
         saveHistory(taskId, operator, "update", JSON.toJSONString(dto));
-        wsHandler.broadcastTaskUpdate(task.getProjectId(), taskId, JSON.parseObject(JSON.toJSONString(dto)), operator);
+        broadcastUpdateAfterCommit(task.getProjectId(), taskId, JSON.parseObject(JSON.toJSONString(dto)), operator);
         return task;
+    }
+
+    private static Map<String, Object> statusDetail(String before, String after) {
+        var detail = new LinkedHashMap<String, Object>();
+        detail.put("from", before);
+        detail.put("to", after);
+        return detail;
+    }
+
+    public void broadcastUpdateAfterCommit(String projectId, String taskId, Map<String, Object> fields, String actor) {
+        Runnable send = () -> wsHandler.broadcastTaskUpdate(projectId, taskId, fields, actor);
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            send.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { send.run(); }
+        });
     }
 
     public void delete(String taskId, String operator) {

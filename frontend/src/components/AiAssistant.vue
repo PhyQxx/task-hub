@@ -22,10 +22,13 @@
       @keydown.tab="trapTab"
     >
       <AiAssistantHeader />
-      <AiMessageList v-if="store.hasConversation" />
-      <AiWelcome v-else />
-      <AiComposer />
-      <AiCapabilityCatalog v-if="store.catalogOpen" />
+      <AiTaskUpdatePanel v-if="store.taskUpdateOpen" :key="store.taskUpdateScope" />
+      <template v-else>
+        <AiMessageList v-if="store.hasConversation" />
+        <AiWelcome v-else />
+        <AiComposer />
+        <AiCapabilityCatalog v-if="store.catalogOpen" />
+      </template>
     </section>
   </Transition>
 </template>
@@ -38,6 +41,7 @@ import AiMessageList from './ai-assistant/AiMessageList.vue'
 import AiWelcome from './ai-assistant/AiWelcome.vue'
 import AiComposer from './ai-assistant/AiComposer.vue'
 import AiCapabilityCatalog from './ai-assistant/AiCapabilityCatalog.vue'
+import AiTaskUpdatePanel from './ai-assistant/AiTaskUpdatePanel.vue'
 
 const store = useAiAssistantStore()
 const fab = ref<HTMLButtonElement>()
@@ -55,7 +59,7 @@ watch(
 
 function trapTab(e: KeyboardEvent) {
   const panel = e.currentTarget as HTMLElement
-  const nodes = Array.from(panel.querySelectorAll<HTMLElement>('button,textarea,select,[tabindex="0"]')).filter(
+  const nodes = Array.from(panel.querySelectorAll<HTMLElement>('button,input,textarea,select,[tabindex="0"]')).filter(
     (el) => !el.matches(':disabled') && el.tabIndex >= 0 && el.offsetParent !== null,
   )
   const first = nodes[0]

@@ -271,6 +271,11 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   const catalogOpen = ref(false)
   const busy = ref(false)
   const status = ref('')
+  const taskUpdateOpen = ref(false)
+  const taskUpdateCommitState = ref<'idle' | 'sending' | 'uncertain'>('idle')
+  const taskUpdateReviewProjects = ref<string[]>([])
+  const taskUpdateTarget = ref<{ taskId: string; title: string }>()
+
   const chats = ref<Record<string, AiChat>>({})
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   let active: AbortController | undefined
@@ -285,7 +290,24 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         .flatMap((chat) => chat.messages)
         .filter((message) => isPendingDraft(message.card)).length,
   )
-  const available = computed(() => auth.isLoggedIn && Object.values(capabilities.value).some(Boolean))
+  const taskUpdateEnabled = computed(() => capabilities.value.taskUpdate === true)
+  const taskUpdateLocked = computed(() => taskUpdateCommitState.value !== 'idle')
+  const taskUpdateNeedsReview = computed(() => taskUpdateReviewProjects.value.includes(projectId.value))
+  const canTaskUpdate = computed(
+    () =>
+      auth.isLoggedIn &&
+      !!projectId.value &&
+      taskUpdateEnabled.value &&
+      ['admin', 'owner', 'member'].includes(roleOf(projectId.value)),
+  )
+  const taskUpdateScope = computed(() =>
+    JSON.stringify([auth.memberId, projectId.value, taskUpdateTarget.value?.taskId]),
+  )
+  const available = computed(
+    () =>
+      auth.isLoggedIn &&
+      (canTaskUpdate.value || Object.entries(capabilities.value).some(([key, value]) => key !== 'taskUpdate' && value)),
+  )
   const projectItems = computed(() => [
     { id: '', label: '全部项目' },
     ...projects.projects.map((p) => ({ id: p.projectId, label: p.name })),
@@ -307,8 +329,10 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
 
   watch(
     projectId,
-    (id) => {
+    (id, before) => {
       stop()
+      rememberTaskUpdateVerification(before)
+      closeTaskUpdate(true)
       ensureChat(id)
     },
     { flush: 'sync', immediate: true },
@@ -318,6 +342,8 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     () => [auth.memberId, auth.isLoggedIn] as const,
     () => {
       stop()
+      closeTaskUpdate(true)
+      taskUpdateReviewProjects.value = []
       open.value = false
       catalogOpen.value = false
       for (const timer of timers.values()) clearTimeout(timer)
@@ -385,7 +411,42 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     if (options.text) chat.text = options.text
     open.value = true
   }
+  watch(
+    canTaskUpdate,
+    (allowed) => {
+      if (allowed) return
+      rememberTaskUpdateVerification(projectId.value)
+      closeTaskUpdate(true)
+    },
+    { flush: 'sync' },
+  )
+
+  function rememberTaskUpdateVerification(id?: string) {
+    if (id && taskUpdateLocked.value && !taskUpdateReviewProjects.value.includes(id))
+      taskUpdateReviewProjects.value.push(id)
+  }
+  function acknowledgeTaskUpdateVerification() {
+    taskUpdateReviewProjects.value = taskUpdateReviewProjects.value.filter((id) => id !== projectId.value)
+  }
+
+  function openTaskUpdate(target?: { taskId: string; title: string }): boolean {
+    if (!canTaskUpdate.value || busy.value || taskUpdateLocked.value) return false
+    taskUpdateTarget.value = target
+    taskUpdateOpen.value = true
+    catalogOpen.value = false
+    open.value = true
+    return true
+  }
+  function closeTaskUpdate(force = false) {
+    if (!force && taskUpdateLocked.value) return false
+    taskUpdateOpen.value = false
+    taskUpdateTarget.value = undefined
+    taskUpdateCommitState.value = 'idle'
+    return true
+  }
+
   function closePanel() {
+    if (!closeTaskUpdate()) return
     open.value = false
     catalogOpen.value = false
     stop()
@@ -777,6 +838,18 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     hasConversation,
     pendingCount,
     available,
+    canTaskUpdate,
+    taskUpdateEnabled,
+    taskUpdateLocked,
+    taskUpdateNeedsReview,
+    taskUpdateCommitState,
+    acknowledgeTaskUpdateVerification,
+    taskUpdateOpen,
+    taskUpdateScope,
+    taskUpdateTarget,
+    openTaskUpdate,
+    closeTaskUpdate,
+    refreshTasks,
     projectItems,
     welcomeText,
     can,

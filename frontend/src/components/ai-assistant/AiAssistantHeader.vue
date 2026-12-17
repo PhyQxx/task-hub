@@ -33,8 +33,20 @@
     </div>
     <div class="ai-head-actions">
       <button
+        v-if="store.canTaskUpdate"
         type="button"
         class="ai-pill"
+        :class="{ accent: store.taskUpdateOpen }"
+        :aria-pressed="store.taskUpdateOpen"
+        :disabled="store.busy || store.taskUpdateLocked"
+        @click="store.taskUpdateOpen ? store.closeTaskUpdate() : store.openTaskUpdate()"
+      >
+        更新任务
+      </button>
+      <button
+        type="button"
+        class="ai-pill"
+        v-if="!store.taskUpdateOpen"
         data-ai-catalog
         :aria-expanded="store.catalogOpen"
         @click="store.toggleCatalog()"
@@ -44,6 +56,7 @@
       <button
         type="button"
         class="icon-btn"
+        v-if="!store.taskUpdateOpen"
         aria-label="新对话"
         title="新对话"
         :disabled="store.busy || !store.hasConversation"
@@ -51,7 +64,14 @@
       >
         <HubIcon name="add" />
       </button>
-      <button type="button" class="icon-btn" aria-label="关闭 AI 助手" title="关闭" @click="store.closePanel()">
+      <button
+        type="button"
+        class="icon-btn"
+        aria-label="关闭 AI 助手"
+        title="关闭"
+        :disabled="store.taskUpdateLocked"
+        @click="store.closePanel()"
+      >
         <HubIcon name="close" />
       </button>
     </div>

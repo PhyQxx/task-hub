@@ -13,6 +13,15 @@
           <HubIcon name="close" /><span><HubIcon name="back" />{{ source }}</span>
         </button>
         <strong tabindex="-1">任务详情</strong>
+        <button
+          v-if="assistant.canTaskUpdate && task && task.projectId === assistant.projectId && !readonly && !restricted"
+          type="button"
+          class="ai-pill"
+          :disabled="saving || dirty || comments?.hasDraft || comments?.sending || assistant.busy || assistant.taskUpdateLocked"
+          @click="openAiUpdate"
+        >
+          用 AI 更新
+        </button>
       </header>
       <div v-if="loading" class="drawer-loading" role="status" aria-label="加载任务详情">
         <div class="spinner" />
@@ -229,12 +238,14 @@ import { canDeleteTask, canEditProjectRole, getEditableProjects } from '@/utils/
 import { ElMessage } from 'element-plus'
 import { following } from '@/composables/useTaskSelection'
 import TaskComments from './TaskComments.vue'
+import { useAiAssistantStore } from '@/stores/aiAssistant'
 const props = defineProps<{ visible: boolean; taskId: string | null; manual?: boolean; source?: string; noticeProjectId?: string }>()
 const emit = defineEmits(['update:visible', 'updated', 'deleted'])
 const auth = useAuthStore(),
   projects = useProjectStore(),
   tasks = useTaskStore(),
   memberStore = useMemberStore()
+const assistant = useAiAssistantStore()
 const isAdmin = computed(() => canDeleteTask(auth.role))
 const restricted = computed(() => props.manual && !isAdmin.value)
 const movableProjects = computed(() =>
@@ -429,6 +440,21 @@ function canLeave() {
     return false
   }
   return (!dirty.value && !comments.value?.hasDraft) || confirm('还有未保存的内容，确定放弃修改吗？')
+}
+function openAiUpdate() {
+  if (
+    !task.value ||
+    !props.taskId ||
+    readonly.value ||
+    restricted.value ||
+    saving.value ||
+    dirty.value ||
+    comments.value?.hasDraft ||
+    comments.value?.sending ||
+    task.value.projectId !== assistant.projectId
+  )
+    return
+  if (assistant.openTaskUpdate({ taskId: props.taskId, title: task.value.title })) emit('update:visible', false)
 }
 function close() {
   if (canLeave()) emit('update:visible', false)

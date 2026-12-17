@@ -22,9 +22,22 @@
           </button>
         </div>
       </article>
-      <p class="ai-cap-quote">
-        任务名称和被明确提交的描述可能发给已批准的模型。请不要粘贴密钥或未获准的内容。
-      </p>
+      <article v-if="store.taskUpdateEnabled" class="ai-cap" :class="{ off: !store.canTaskUpdate }">
+        <span class="ai-cap-icon" aria-hidden="true"><HubIcon name="magic" :size="17" /></span>
+        <div>
+          <strong>更新任务</strong>
+          <p>用一句话更新已有任务的进度、状态或阻塞说明。只在本地解析，确认后才保存。</p>
+        </div>
+        <div class="ai-cap-side">
+          <span class="ai-tag" :class="store.canTaskUpdate ? 'confirm' : 'read'">{{
+            store.canTaskUpdate ? '写入需确认' : store.projectId ? '需编辑权限' : '选择项目后可用'
+          }}</span>
+          <button v-if="store.canTaskUpdate" type="button" class="ai-card-btn quiet" @click="store.openTaskUpdate()">
+            试试
+          </button>
+        </div>
+      </article>
+      <p class="ai-cap-quote">任务名称和被明确提交的描述可能发给已批准的模型。请不要粘贴密钥或未获准的内容。</p>
     </div>
   </div>
 </template>

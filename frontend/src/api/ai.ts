@@ -7,6 +7,7 @@ export interface AiCapabilities {
   decompose: boolean
   schedule: boolean
   copilot: boolean
+  taskUpdate?: boolean
 }
 
 export interface WorkLogDraft {
@@ -41,13 +42,49 @@ export interface SchedulePreview {
   items: { taskId: string; title: string; assigneeId?: string; assigneeName?: string; reason: string }[]
 }
 
+export type AiTaskUpdateField = 'progress' | 'status' | 'blockedReason'
+
+export interface AiTaskUpdateTarget {
+  taskId: string
+  title: string
+}
+
+export interface AiTaskUpdateChange {
+  field: AiTaskUpdateField
+  before: number | string | null
+  after: number | string | null
+}
+
+export interface AiTaskUpdatePreview {
+  candidates: AiTaskUpdateTarget[]
+  draftId?: string
+  expiresAt?: string
+  task?: AiTaskUpdateTarget
+  changes?: AiTaskUpdateChange[]
+}
+
+export interface AiTaskUpdateReceipt {
+  draftId: string
+  taskId: string
+  projectId: string
+}
+
 export const aiApi = {
+  taskUpdatePreview: (input: { projectId: string; text: string; taskId?: string }, signal: AbortSignal) =>
+    client.post<ApiResponse<AiTaskUpdatePreview>>('/ai/task-updates/preview', input, { signal }),
+  taskUpdateCommit: (draftId: string) =>
+    client.post<ApiResponse<AiTaskUpdateReceipt>>(`/ai/task-updates/${encodeURIComponent(draftId)}/commit`),
   schedulePreview: (projectId: string, taskIds: string[], signal: AbortSignal) =>
-    client.post<ApiResponse<SchedulePreview>>(`/ai/projects/${encodeURIComponent(projectId)}/schedule-preview`, { taskIds }, { signal }),
+    client.post<ApiResponse<SchedulePreview>>(
+      `/ai/projects/${encodeURIComponent(projectId)}/schedule-preview`,
+      { taskIds },
+      { signal },
+    ),
   scheduleCommit: (projectId: string, previewId: string) =>
-    client.post<ApiResponse<{ taskIds: string[] }>>(`/ai/projects/${encodeURIComponent(projectId)}/schedule-commit`, { previewId }),
-  capabilities: (signal: AbortSignal) =>
-    client.get<ApiResponse<AiCapabilities>>('/ai/capabilities', { signal }),
+    client.post<ApiResponse<{ taskIds: string[] }>>(`/ai/projects/${encodeURIComponent(projectId)}/schedule-commit`, {
+      previewId,
+    }),
+  capabilities: (signal: AbortSignal) => client.get<ApiResponse<AiCapabilities>>('/ai/capabilities', { signal }),
   workLogDraft: (input: { projectId: string; taskId?: string; logDate: string }, signal: AbortSignal) =>
     client.post<ApiResponse<WorkLogDraft>>('/ai/work-logs/draft', input, { signal }),
   projectRisk: (projectId: string, signal: AbortSignal) =>

@@ -5,9 +5,9 @@ import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import AiAssistant from '../AiAssistant.vue'
 import { useAiAssistantStore } from '@/stores/aiAssistant'
-import { useAuthStore, useProjectStore } from '@/stores'
+import { useAuthStore, useProjectStore, useTaskStore, useGanttStore } from '@/stores'
 import { aiWorkspaceApi } from '@/api/aiWorkspace'
-import { aiApi } from '@/api/ai'
+import { aiApi, type AiCapabilities } from '@/api/ai'
 
 const push = vi.fn().mockResolvedValue(undefined)
 vi.mock('vue-router', () => ({
@@ -15,19 +15,40 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ path: '/gantt', name: 'gantt' }),
 }))
 vi.mock('@/api/aiWorkspace', () => ({
-  aiWorkspaceApi: { askStream: vi.fn(), decompose: vi.fn(), commit: vi.fn(), deleteSession: vi.fn(), estimate: vi.fn() },
+  aiWorkspaceApi: {
+    askStream: vi.fn(),
+    decompose: vi.fn(),
+    commit: vi.fn(),
+    deleteSession: vi.fn(),
+    estimate: vi.fn(),
+  },
 }))
 vi.mock('@/api/ai', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/ai')>()),
-  aiApi: { capabilities: vi.fn(), projectRisk: vi.fn(), workLogDraft: vi.fn(), schedulePreview: vi.fn(), scheduleCommit: vi.fn() },
+  aiApi: {
+    capabilities: vi.fn(),
+    projectRisk: vi.fn(),
+    workLogDraft: vi.fn(),
+    schedulePreview: vi.fn(),
+    scheduleCommit: vi.fn(),
+    taskUpdatePreview: vi.fn(),
+    taskUpdateCommit: vi.fn(),
+  },
 }))
 vi.mock('element-plus', async (importOriginal) => ({
   ...(await importOriginal<typeof import('element-plus')>()),
   ElMessage: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }))
 
-const ok = <T,>(data: T) => ({ code: 0, message: 'success', data })
-const allOn = { workLogDraft: true, projectRisk: true, decompose: true, schedule: true, copilot: true }
+const ok = <T>(data: T) => ({ code: 0, message: 'success', data })
+const allOn = {
+  workLogDraft: true,
+  projectRisk: true,
+  decompose: true,
+  schedule: true,
+  copilot: true,
+  taskUpdate: false,
+}
 const answer = {
   sessionId: 's1',
   answer: '当前项目阻塞任务：1 项。',
@@ -38,7 +59,7 @@ const answer = {
 let host: HTMLElement
 let wrapper: VueWrapper | undefined
 
-async function setup(role: 'admin' | 'owner' | 'viewer' = 'owner', capabilities = allOn) {
+async function setup(role: 'admin' | 'owner' | 'viewer' = 'owner', capabilities: AiCapabilities = allOn) {
   vi.mocked(aiApi.capabilities).mockResolvedValue(ok(capabilities))
   const auth = useAuthStore()
   auth.setUser({ token: 't', memberId: 'm1', nickname: '甲', role: role === 'admin' ? 'admin' : 'user' })
@@ -261,7 +282,10 @@ describe('AiAssistant 悬浮钮与面板', () => {
     vi.mocked(aiWorkspaceApi.commit).mockResolvedValue(ok({ taskIds: ['TT-20261217-001', 'TT-20261217-002'] }))
     const { wrapper, store } = await setup()
     await openPanel()
-    await wrapper.findAll('.ai-suggest').find((button) => button.text().includes('拆成任务'))!.trigger('click')
+    await wrapper
+      .findAll('.ai-suggest')
+      .find((button) => button.text().includes('拆成任务'))!
+      .trigger('click')
     expect(inputValue()).toContain('快捷填报')
     await wrapper.find('textarea.ai-input').trigger('keydown', { key: 'Enter' })
     await flushPromises()
@@ -282,14 +306,22 @@ describe('AiAssistant 悬浮钮与面板', () => {
     await nextTick()
     expect(aiWorkspaceApi.commit).toHaveBeenCalledWith('d1', expect.any(AbortSignal))
     expect(wrapper.find('.ai-card').text()).toContain('已创建 2 项任务')
-    expect(wrapper.findAll('.ai-card .ai-source').map((el) => el.text())).toEqual(['TT-20261217-001', 'TT-20261217-002'])
+    expect(wrapper.findAll('.ai-card .ai-source').map((el) => el.text())).toEqual([
+      'TT-20261217-001',
+      'TT-20261217-002',
+    ])
     expect(store.pendingCount).toBe(0)
     expect(wrapper.find('.fab-badge').exists()).toBe(false)
   })
 
   it('放弃预览后卡片失效且不再计入待确认', async () => {
     vi.mocked(aiWorkspaceApi.decompose).mockResolvedValue(
-      ok({ draftId: 'd1', expiresAt: new Date(Date.now() + 15 * 60000).toISOString(), mode: 'model' as const, tasks: [{ tempId: 't1', title: '任务一' }] }),
+      ok({
+        draftId: 'd1',
+        expiresAt: new Date(Date.now() + 15 * 60000).toISOString(),
+        mode: 'model' as const,
+        tasks: [{ tempId: 't1', title: '任务一' }],
+      }),
     )
     const { wrapper, store } = await setup()
     await openPanel()
@@ -299,9 +331,181 @@ describe('AiAssistant 悬浮钮与面板', () => {
     await flushPromises()
     await nextTick()
     expect(store.pendingCount).toBe(1)
-    await wrapper.findAll('.ai-card-btn').find((button) => button.text() === '放弃')!.trigger('click')
+    await wrapper
+      .findAll('.ai-card-btn')
+      .find((button) => button.text() === '放弃')!
+      .trigger('click')
     expect(store.pendingCount).toBe(0)
     expect(wrapper.find('.ai-card').text()).toContain('你放弃了这份预览')
     expect(wrapper.find('.ai-card').text()).toContain('重新生成')
+  })
+})
+
+describe('明确选择更新已有任务', () => {
+  const input = () => wrapper!.get('textarea[aria-label="更新指令"]')
+  const button = (name: string) => wrapper!.findAll('button').find((b) => b.text() === name)!
+  const enterUpdate = async () => {
+    await openPanel()
+    await button('更新任务').trigger('click')
+    await flushPromises()
+  }
+  const fullPreview = () => ({
+    candidates: [],
+    draftId: 'UPDATE-1',
+    expiresAt: new Date(Date.now() + 120000).toISOString(),
+    task: { taskId: 'TT-1', title: '合成任务甲' },
+    changes: [{ field: 'progress' as const, before: 25, after: 60 }],
+  })
+  const typeAndPreview = async () => {
+    await input().setValue('合成任务甲进度 60%')
+    await wrapper!.get('.ai-task-update form').trigger('submit')
+    await flushPromises()
+  }
+
+  it('缺少开关、只读用户以及未选择项目不显示更新入口', async () => {
+    const { store, projects } = await setup('viewer', { ...allOn, taskUpdate: true })
+    await openPanel()
+    expect(button('更新任务')).toBeUndefined()
+    expect(store.openTaskUpdate({ taskId: 'TT-1', title: '合成任务甲' })).toBe(false)
+    useAuthStore().setProjectRoles({ P1: 'owner', P2: 'owner' })
+    projects.selectProject('')
+    await nextTick()
+    expect(button('更新任务')).toBeUndefined()
+  })
+
+  it('旧后端无开关时隐藏入口，普通聊天不触发更新预览', async () => {
+    await setup('owner', { workLogDraft: true, projectRisk: true, decompose: true, schedule: true, copilot: true })
+    await openPanel()
+    expect(button('更新任务')).toBeUndefined()
+    await wrapper!.get('textarea.ai-input').setValue('把合成任务甲进度更新至 60%')
+    await wrapper!.get('button[aria-label="发送"]').trigger('click')
+    expect(aiApi.taskUpdatePreview).not.toHaveBeenCalled()
+    expect(aiApi.taskUpdateCommit).not.toHaveBeenCalled()
+  })
+
+  it('候选再次选择产生预览，确认一次写入并刷新当前项目', async () => {
+    await setup('owner', { ...allOn, taskUpdate: true })
+    const tasks = vi.spyOn(useTaskStore(), 'fetchTasks').mockResolvedValue(undefined)
+    const gantt = vi.spyOn(useGanttStore(), 'fetchGanttData').mockResolvedValue(undefined)
+    vi.mocked(aiApi.taskUpdatePreview)
+      .mockResolvedValueOnce(
+        ok({
+          candidates: [
+            { taskId: 'TT-1', title: '合成任务甲' },
+            { taskId: 'TT-2', title: '合成任务乙' },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(ok(fullPreview()))
+    let resolve!: (v: ReturnType<typeof ok<{ draftId: string; taskId: string; projectId: string }>>) => void
+    vi.mocked(aiApi.taskUpdateCommit).mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          resolve = r
+        }),
+    )
+    await enterUpdate()
+    await typeAndPreview()
+    expect(wrapper!.text()).toContain('选择要更新的任务')
+    expect(aiApi.taskUpdateCommit).not.toHaveBeenCalled()
+    await button('合成任务甲 · TT-1').trigger('click')
+    await flushPromises()
+    expect(aiApi.taskUpdatePreview).toHaveBeenLastCalledWith(
+      { projectId: 'P1', text: '合成任务甲进度 60%', taskId: 'TT-1' },
+      expect.any(AbortSignal),
+    )
+    expect(wrapper!.text()).toContain('25%')
+    expect(wrapper!.text()).toContain('60%')
+    const confirm = button('确认更新任务')
+    await Promise.all([confirm.trigger('click'), confirm.trigger('click')])
+    expect(aiApi.taskUpdateCommit).toHaveBeenCalledExactlyOnceWith('UPDATE-1')
+    resolve(ok({ draftId: 'UPDATE-1', taskId: 'TT-1', projectId: 'P1' }))
+    await flushPromises()
+    expect(wrapper!.text()).toContain('已更新「合成任务甲」')
+    expect(tasks).toHaveBeenCalledWith('P1')
+    expect(gantt).toHaveBeenCalledWith('P1')
+  })
+
+  it('绑定详情中的任务，改动指令撤销旧预览，409 后必须重做预览', async () => {
+    const { store } = await setup('owner', { ...allOn, taskUpdate: true })
+    vi.mocked(aiApi.taskUpdatePreview).mockResolvedValue(ok(fullPreview()))
+    vi.mocked(aiApi.taskUpdateCommit).mockRejectedValue(Object.assign(new Error('changed'), { status: 409 }))
+    expect(store.openTaskUpdate({ taskId: 'TT-1', title: '合成任务甲' })).toBe(true)
+    await nextTick()
+    await typeAndPreview()
+    expect(aiApi.taskUpdatePreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ taskId: 'TT-1', projectId: 'P1' }),
+      expect.any(AbortSignal),
+    )
+    await input().setValue('更正：进度 60%')
+    expect(button('确认更新任务')).toBeUndefined()
+    await wrapper!.get('.ai-task-update form').trigger('submit')
+    await flushPromises()
+    await button('确认更新任务').trigger('click')
+    await flushPromises()
+    expect(wrapper!.text()).toContain('任务已被修改')
+    expect(button('确认更新任务')).toBeUndefined()
+  })
+
+  it('过期预览不能提交，取消不写入', async () => {
+    await setup('owner', { ...allOn, taskUpdate: true })
+    vi.mocked(aiApi.taskUpdatePreview).mockResolvedValue(
+      ok({ ...fullPreview(), expiresAt: new Date(Date.now() - 1).toISOString() }),
+    )
+    await enterUpdate()
+    await typeAndPreview()
+    expect((button('确认更新任务').element as HTMLButtonElement).disabled).toBe(true)
+    await button('取消预览').trigger('click')
+    expect(wrapper!.text()).toContain('已取消预览，没有更新任务')
+    expect(aiApi.taskUpdateCommit).not.toHaveBeenCalled()
+  })
+
+  it('提交结果不确定时须用同一预览核对，跨项目后仍提醒先核实', async () => {
+    const { store, projects } = await setup('owner', { ...allOn, taskUpdate: true })
+    vi.mocked(aiApi.taskUpdatePreview).mockResolvedValue(ok(fullPreview()))
+    vi.mocked(aiApi.taskUpdateCommit).mockRejectedValue(new Error('connection interrupted'))
+    await enterUpdate()
+    await typeAndPreview()
+    await button('确认更新任务').trigger('click')
+    await flushPromises()
+    expect(wrapper!.text()).toContain('暂时无法确认结果')
+    expect((button('返回聊天').element as HTMLButtonElement).disabled).toBe(true)
+    store.closePanel()
+    expect(store.open).toBe(true)
+    await button('重试确认同一预览').trigger('click')
+    await flushPromises()
+    expect(vi.mocked(aiApi.taskUpdateCommit).mock.calls).toEqual([['UPDATE-1'], ['UPDATE-1']])
+    projects.selectProject('P2')
+    projects.selectProject('P1')
+    await nextTick()
+    await button('更新任务').trigger('click')
+    expect(wrapper!.text()).toContain('先核对上次更新结果')
+    expect(wrapper!.find('textarea[aria-label="更新指令"]').exists()).toBe(false)
+    await button('我已核对，继续').trigger('click')
+    expect(wrapper!.find('textarea[aria-label="更新指令"]').exists()).toBe(true)
+  })
+
+  it('切换项目中止旧预览，迟到结果不会装入新项目', async () => {
+    const { projects } = await setup('owner', { ...allOn, taskUpdate: true })
+    let finish!: () => void
+    vi.mocked(aiApi.taskUpdatePreview).mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          finish = () => r(ok(fullPreview()))
+        }),
+    )
+    await enterUpdate()
+    await input().setValue('合成任务甲进度 60%')
+    await wrapper!.get('.ai-task-update form').trigger('submit')
+    const signal = vi.mocked(aiApi.taskUpdatePreview).mock.calls[0][1]
+    projects.selectProject('P2')
+    await nextTick()
+    expect(signal.aborted).toBe(true)
+    finish()
+    await flushPromises()
+    expect(wrapper!.find('.ai-task-update').exists()).toBe(false)
+    await button('更新任务').trigger('click')
+    expect((input().element as HTMLTextAreaElement).value).toBe('')
+    expect(button('确认更新任务')).toBeUndefined()
   })
 })
