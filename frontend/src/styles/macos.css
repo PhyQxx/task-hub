@@ -13,6 +13,9 @@ html.dark body {
   background: #151920;
 }
 .app-layout {
+  /* 标题栏与底部说明栏的高度：并排的任务详情共用这两个值，保证两侧的横向分隔线对齐 */
+  --titlebar-h: 57px;
+  --caption-h: 40px;
   margin: 14px auto;
   max-width: 1700px;
   width: calc(100% - 28px);
@@ -21,6 +24,22 @@ html.dark body {
   border-radius: 16px;
   background: var(--surface-1);
   box-shadow: 0 12px 45px #20304c1b;
+}
+/* 1200px 以上任务详情并排显示：头部底边对齐标题栏底边，底栏顶边对齐甘特图底部说明栏的顶边 */
+@media (min-width: 1200px) {
+  .main.mac-workspace > .mac-titlebar {
+    height: var(--titlebar-h);
+  }
+  .app-layout > .inspector-shell:not(.overlay) .inspector header {
+    min-height: var(--titlebar-h);
+  }
+  .app-layout > .inspector-shell:not(.overlay) .drawer-footer {
+    min-height: var(--caption-h);
+    padding: 0 12px;
+  }
+  .plot-caption {
+    min-height: var(--caption-h);
+  }
 }
 .mac-titlebar,
 .mac-workspace > .mac-navigation {
@@ -96,7 +115,6 @@ html.dark body {
   gap: 4px;
   min-width: 0;
   overflow: auto;
-  scrollbar-width: thin;
 }
 .mac-navigation nav a {
   display: flex;
