@@ -773,7 +773,7 @@ describe('延期推演只读预览', () => {
       let resolve!: (result: ReturnType<typeof ok<DelayImpactPreview>>) => void
       vi.mocked(aiApi.delayImpactPreview).mockImplementationOnce(() => new Promise((r) => { resolve = r }))
       await submit()
-      const last = vi.mocked(aiApi.delayImpactPreview).mock.calls.at(-1)!
+      const last = vi.mocked(aiApi.delayImpactPreview).mock.lastCall!
       await change()
       expect(last[1].aborted).toBe(true)
       resolve(ok(response(last[0].delayWorkdays)))
@@ -786,7 +786,7 @@ describe('延期推演只读预览', () => {
     await selectTask('TT-1')
     vi.mocked(aiApi.delayImpactPreview).mockImplementationOnce(() => new Promise(() => {}))
     await submit()
-    const last = vi.mocked(aiApi.delayImpactPreview).mock.calls.at(-1)!
+    const last = vi.mocked(aiApi.delayImpactPreview).mock.lastCall!
     const auth = useAuthStore()
     auth.setProjectRoles({})
     auth.setProjectRole('', 'P1')
@@ -961,7 +961,7 @@ describe('延期方案对比', () => {
       await submit()
       await submit()
       expect(aiApi.delayComparePreview).toHaveBeenCalledTimes(index + 1)
-      const [, signal] = vi.mocked(aiApi.delayComparePreview).mock.calls.at(-1)!
+      const [, signal] = vi.mocked(aiApi.delayComparePreview).mock.lastCall!
       await effect()
       expect(signal.aborted).toBe(true)
       resolve(ok(comparison()))
