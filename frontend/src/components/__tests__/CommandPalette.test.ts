@@ -100,4 +100,28 @@ describe('CommandPalette 键盘关闭与焦点行为（R-2）', () => {
 
     wrapper.unmount()
   })
+
+  it('输入 @ai 文字后回车，在「AI 助手」分组里打开助手并带入文字', async () => {
+    const wrapper = mount(CommandPalette, {
+      props: { readonly: false, canDecompose: true, canAskProject: true },
+      attachTo: host,
+      global: { stubs: { HubIcon: true } },
+    })
+
+    wrapper.vm.open()
+    await nextTick()
+    const input = wrapper.find('.cmd-input')
+    await input.setValue('@ai 修复登录超时')
+    expect(wrapper.findAll('.cmd-group-title').map((el) => el.text())).toEqual(['AI 助手'])
+
+    const enterEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    input.element.dispatchEvent(enterEvent)
+    await nextTick()
+
+    expect(enterEvent.defaultPrevented).toBe(true)
+    expect(wrapper.emitted('open-ai')?.[0]).toEqual(['decompose', '修复登录超时'])
+    expect(wrapper.find('.cmd-overlay').exists()).toBe(false)
+
+    wrapper.unmount()
+  })
 })

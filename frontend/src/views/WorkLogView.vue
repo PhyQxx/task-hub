@@ -85,15 +85,15 @@
             </section>
 
             <el-form-item label="今日进展" required>
-              <el-input v-model="logForm.todayProgress" type="textarea" :rows="3" placeholder="完成了哪些具体工作？" />
+              <el-input v-model="logForm.todayProgress" type="textarea" :rows="3" placeholder="完成了哪些具体工作？" :class="{ 'is-prefilled': prefilled.todayProgress }" />
             </el-form-item>
 
             <el-form-item label="明日计划">
-              <el-input v-model="logForm.tomorrowPlan" type="textarea" :rows="2" placeholder="下一步的核心目标..." />
+              <el-input v-model="logForm.tomorrowPlan" type="textarea" :rows="2" placeholder="下一步的核心目标..." :class="{ 'is-prefilled': prefilled.tomorrowPlan }" />
             </el-form-item>
 
             <el-form-item label="风险与阻碍">
-              <el-input v-model="logForm.blockers" type="textarea" :rows="2" placeholder="是否有进度卡点？" />
+              <el-input v-model="logForm.blockers" type="textarea" :rows="2" placeholder="是否有进度卡点？" :class="{ 'is-prefilled': prefilled.blockers }" />
             </el-form-item>
 
             <div class="form-actions">
@@ -197,6 +197,7 @@ import type { WorkLog } from '@/types'
 import { workLogApi } from '@/api'
 import { aiApi, aiErrorText, type WorkLogDraft } from '@/api/ai'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
+import { useWorklogPrefill } from '@/composables/useWorklogPrefill'
 import { ElMessage } from 'element-plus'
 import dayjs from 'dayjs'
 
@@ -285,6 +286,29 @@ watch(
   { flush: 'sync' },
 )
 onBeforeUnmount(clearDraft)
+
+// AI 助手生成的日志草稿：只填空白字段，不覆盖已输入的内容，填入后仍要手动提交。
+const prefilled = ref<Partial<Record<DraftField, boolean>>>({})
+useWorklogPrefill((prefill) => {
+  if (!canDraft.value) {
+    ElMessage.warning('当前项目不能使用日志草稿')
+    return
+  }
+  const form = logForm.value
+  const blank = !form.todayProgress.trim() && !form.tomorrowPlan.trim() && !form.blockers.trim()
+  if (blank && prefill.logDate) logDate.value = prefill.logDate
+  const put = (field: DraftField, value: string) => {
+    if (value && !form[field].trim()) {
+      form[field] = value
+      prefilled.value[field] = true
+    }
+  }
+  put('todayProgress', prefill.todayProgress)
+  put('tomorrowPlan', prefill.tomorrowPlan)
+  put('blockers', prefill.blockers)
+  document.querySelector('.log-form-card')?.scrollIntoView({ block: 'start' })
+  setTimeout(() => (prefilled.value = {}), 1600)
+})
 
 function getTaskTitle(taskId: string) {
   return (
@@ -406,4 +430,11 @@ watch(
 .draft-field { border-top: 1px solid var(--border); padding: 7px 0 0; }
 .draft-field p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .draft-preview details ul { padding: 6px 0 0 18px; overflow-wrap: anywhere; }
+.log-form-card :deep(.el-textarea.is-prefilled .el-textarea__inner) {
+  border-color: var(--primary);
+  background: var(--primary-bg);
+  transition:
+    background 0.8s,
+    border-color 0.8s;
+}
 </style>

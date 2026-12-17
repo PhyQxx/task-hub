@@ -681,7 +681,12 @@ function open(id: string, e: MouseEvent) {
   openDetail(id, true)
   return false
 }
+// AI 助手里的「去甘特图排程」通过该事件打开原有排程弹窗，与工具栏按钮一致。
+function openSmartScheduleFromAssistant() {
+  if (isAdmin.value) showSmartSchedule.value = true
+}
 onMounted(() => {
+  window.addEventListener('cmd-smart-schedule', openSmartScheduleFromAssistant)
   Object.assign(gantt.config, {
     row_height: 48,
     bar_height: 24,
@@ -822,6 +827,7 @@ watch(
   },
 )
 onBeforeUnmount(() => {
+  window.removeEventListener('cmd-smart-schedule', openSmartScheduleFromAssistant)
   observer.disconnect()
   events.forEach((id) => gantt.detachEvent(id))
   ready = false

@@ -7,44 +7,40 @@
           <span><HubIcon name="logo" :size="20" /></span><strong>任务舱</strong>
         </div>
         <div class="mac-breadcrumb" aria-label="当前页面">
-          <span>{{ route.path.startsWith('/admin') ? '系统管理' : '工作区' }}</span
-          ><span aria-hidden="true">›</span>
-          <h1 id="page-title" tabindex="-1">{{ pages.find((p) => p.path === route.path)?.label }}</h1>
+          <span>{{ route.path.startsWith('/admin') ? '系统管理' : '工作区' }}</span><span aria-hidden="true">›</span>
+          <h1 id="page-title" tabindex="-1">
+            {{ pages.find((p) => p.path === route.path)?.label }}
+          </h1>
         </div>
         <div class="mac-utilities">
           <el-button class="icon-btn" aria-label="命令面板" title="命令面板 ⌘ K" @click="palette?.open()">
             <HubIcon name="search" /><kbd>⌘K</kbd>
           </el-button>
-          <el-dropdown v-if="canDecompose || canAskProject" trigger="click">
-            <el-button class="icon-btn" aria-label="项目 AI" title="项目 AI"><HubIcon name="magic" /></el-button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item v-if="canDecompose" @click="openAi('decompose')">自然语言建单</el-dropdown-item>
-                <el-dropdown-item v-if="canAskProject" @click="openAi('copilot')">项目助手</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
           <NotificationBell />
           <el-button class="icon-btn" aria-label="切换外观" @click="uiStore.toggleTheme">
             <HubIcon :name="uiStore.theme" />
           </el-button>
           <el-dropdown trigger="click">
             <el-button class="icon-btn" aria-label="账号菜单">
-              <el-avatar :size="24">{{ authStore.nickname?.slice(0, 1) }}</el-avatar>
+              <el-avatar :size="24">
+                {{ authStore.nickname?.slice(0, 1) }}
+              </el-avatar>
             </el-button>
-            <template #dropdown
-              ><el-dropdown-menu
-                ><el-dropdown-item @click="authStore.logout()">退出登录</el-dropdown-item></el-dropdown-menu
-              ></template
-            >
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item @click="authStore.logout()">
+                  退出登录
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
           </el-dropdown>
         </div>
       </header>
       <div class="mac-navigation">
         <nav aria-label="工作区视图">
-          <router-link v-for="p in pages.slice(0, 6)" :key="p.path" :to="p.path"
-            ><HubIcon :name="p.icon" />{{ p.label }}</router-link
-          >
+          <router-link v-for="p in pages.slice(0, 6)" :key="p.path" :to="p.path">
+            <HubIcon :name="p.icon" />{{ p.label }}
+          </router-link>
         </nav>
         <div class="mac-scope">
           <FilterSelect
@@ -74,34 +70,50 @@
             <el-option label="我负责的" value="owner" />
           </FilterSelect>
           <el-dropdown v-if="isAdmin" trigger="click">
-            <el-button class="btn"><HubIcon name="shield" />系统管理</el-button>
-            <template #dropdown
-              ><el-dropdown-menu>
-                <el-dropdown-item v-for="p in pages.slice(6)" :key="p.path" @click="router.push(p.path)">{{
-                  p.label
-                }}</el-dropdown-item>
-                <el-dropdown-item divided @click="openCreateProject">新建项目</el-dropdown-item>
+            <el-button class="btn">
+              <HubIcon name="shield" />系统管理
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-for="p in pages.slice(6)" :key="p.path" @click="router.push(p.path)">
+                  {{
+                    p.label
+                  }}
+                </el-dropdown-item>
+                <el-dropdown-item divided @click="openCreateProject">
+                  新建项目
+                </el-dropdown-item>
                 <el-dropdown-item
                   v-if="projectStore.currentProject"
                   @click="openEditProject(projectStore.currentProject)"
-                  >编辑当前项目</el-dropdown-item
                 >
-              </el-dropdown-menu></template
-            >
+                  编辑当前项目
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
           </el-dropdown>
         </div>
       </div>
-      <div class="toolbar mac-route-tools"><div id="tools" /></div>
+      <div class="toolbar mac-route-tools">
+        <div id="tools" />
+      </div>
       <div v-if="!ready" class="empty-state" role="status">
-        <template v-if="failed"> 工作区加载失败<el-button class="btn" @click="initialize">重试</el-button> </template>
+        <template v-if="failed">
+          工作区加载失败<el-button class="btn" @click="initialize">
+            重试
+          </el-button>
+        </template>
         <span v-else>正在加载工作区…</span>
       </div>
       <template v-else>
         <div v-if="taskStore.error && !route.path.startsWith('/admin')" class="alert" role="alert">
-          {{ taskStore.error }} <el-button @click="onTaskUpdated" link type="primary">重试</el-button>
+          {{ taskStore.error }} <el-button link type="primary" @click="onTaskUpdated">
+            重试
+          </el-button>
         </div>
         <router-view />
       </template>
+      <AiAssistant />
     </main>
     <CommandPalette
       ref="palette"
@@ -110,15 +122,6 @@
       :can-ask-project="canAskProject"
       @refresh="refresh"
       @open-ai="openAi"
-    />
-    <AiWorkspaceDialog
-      v-if="aiFeature"
-      v-model:visible="showAi"
-      :feature="aiFeature"
-      :project-id="projectStore.currentProjectId"
-      :project-name="projectStore.currentProject?.name || '当前项目'"
-      :initial-prompt="aiPrompt"
-      @applied="onTaskUpdated"
     />
     <TaskDetailDrawer
       ref="inspector"
@@ -158,7 +161,7 @@
       <div class="form-row">
         <div class="modal-field">
           <label class="form-label" for="field-负责人">负责人</label>
-          <FilterSelect id="field-负责人" :empty-values="[null, undefined]" v-model="taskForm.assigneeId" label="负责人" filterable>
+          <FilterSelect id="field-负责人" v-model="taskForm.assigneeId" :empty-values="[null, undefined]" label="负责人" filterable>
             <el-option label="未分配" value="" />
             <el-option v-for="m in memberStore.members" :key="m.memberId" :label="m.nickname" :value="m.memberId" />
           </FilterSelect>
@@ -221,8 +224,12 @@
         />
       </div>
       <div class="modal-actions">
-        <el-button :disabled="busy" class="btn btn-ghost" @click="showCreateTask = false">取消</el-button>
-        <el-button :disabled="busy" class="btn btn-primary" @click="handleCreateTask" type="primary">创建任务</el-button>
+        <el-button :disabled="busy" class="btn btn-ghost" @click="showCreateTask = false">
+          取消
+        </el-button>
+        <el-button :disabled="busy" class="btn btn-primary" type="primary" @click="handleCreateTask">
+          创建任务
+        </el-button>
       </div>
     </el-dialog>
 
@@ -264,12 +271,15 @@
         >
           删除项目
         </el-button>
-        <el-button :disabled="busy" class="btn btn-ghost" @click="closeProjectModal">取消</el-button>
+        <el-button :disabled="busy" class="btn btn-ghost" @click="closeProjectModal">
+          取消
+        </el-button>
         <el-button
           :disabled="busy"
           class="btn btn-primary"
+          type="primary"
           @click="editingProject ? handleUpdateProject() : handleCreateProject()"
-         type="primary">
+        >
           {{ editingProject ? '保存修改' : '立即创建' }}
         </el-button>
       </div>
@@ -303,8 +313,8 @@ import { pages } from './navigation'
 import { selected, resetSelection, moveFocus } from '@/composables/useTaskSelection'
 import dayjs from 'dayjs'
 import CommandPalette from '@/components/CommandPalette.vue'
-import AiWorkspaceDialog from '@/components/AiWorkspaceDialog.vue'
-import { useAiCapabilities } from '@/composables/useAiCapabilities'
+import AiAssistant from '@/components/AiAssistant.vue'
+import { useAiAssistantStore } from '@/stores'
 import TaskDetailDrawer from '@/components/TaskDetailDrawer.vue'
 
 const router = useRouter()
@@ -371,6 +381,9 @@ function handleGlobalEvents(e: any) {
     selected.value = e.detail.taskId
     selectedTaskId.value = e.detail.taskId
     showDrawer.value = true
+  } else if (e.type === 'cmd-select-project') {
+    // AI 助手面板里的项目切换与顶部选择器走同一条路径（含未保存详情的离开确认）。
+    selectProject(String(e.detail?.id ?? ''))
   }
 }
 
@@ -595,30 +608,14 @@ async function handleCreateProject() {
 const inspector = ref<InstanceType<typeof TaskDetailDrawer>>()
 const palette = ref<InstanceType<typeof CommandPalette>>()
 const viewer = computed(() => !canCreateTask.value)
-const workspaceAi = useAiCapabilities()
-const canDecompose = computed(() => {
-  const id = projectStore.currentProjectId
-  return workspaceAi.value.decompose && !!id && (authStore.isAdmin || ['owner', 'member'].includes(authStore.projectRoles[id] || ''))
-})
-const canAskProject = computed(() => {
-  const id = projectStore.currentProjectId
-  return workspaceAi.value.copilot && !!id &&
-    (authStore.isAdmin || ['owner', 'member', 'viewer'].includes(authStore.projectRoles[id] || ''))
-})
-const showAi = ref(false)
-const aiFeature = ref<'decompose' | 'copilot'>()
-const aiPrompt = ref('')
+const aiAssistant = useAiAssistantStore()
+// 命令面板的两个 AI 入口沿用原事件；面板打开后统一由 AiAssistant 处理。
+const canDecompose = computed(() => aiAssistant.can('draft'))
+const canAskProject = computed(() => aiAssistant.can('qa'))
 function openAi(feature: 'decompose' | 'copilot', initialPrompt = '') {
   if (feature === 'decompose' ? !canDecompose.value : !canAskProject.value) return
-  aiFeature.value = feature
-  aiPrompt.value = initialPrompt
-  showAi.value = true
+  aiAssistant.openPanel({ mode: feature === 'decompose' ? 'draft' : 'qa', text: initialPrompt })
 }
-watch(() => [projectStore.currentProjectId, authStore.memberId, authStore.isLoggedIn], () => {
-  showAi.value = false
-  aiFeature.value = undefined
-  aiPrompt.value = ''
-}, { flush: 'sync' })
 const busy = ref(false)
 const ready = ref(false)
 const failed = ref(false)
@@ -696,6 +693,7 @@ onMounted(async () => {
   uiStore.applyTheme()
   window.addEventListener('cmd-new-task', handleGlobalEvents)
   window.addEventListener('cmd-open-task', handleGlobalEvents)
+  window.addEventListener('cmd-select-project', handleGlobalEvents)
   window.addEventListener('projects-updated', handleProjectsUpdated)
   if (!authStore.isLoggedIn) return
   const ok = await authStore.fetchMe()
@@ -708,6 +706,7 @@ onBeforeUnmount(() => {
   wsDisconnect()
   window.removeEventListener('cmd-new-task', handleGlobalEvents)
   window.removeEventListener('cmd-open-task', handleGlobalEvents)
+  window.removeEventListener('cmd-select-project', handleGlobalEvents)
   window.removeEventListener('projects-updated', handleProjectsUpdated)
 })
 </script>

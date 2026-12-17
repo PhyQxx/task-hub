@@ -144,6 +144,10 @@ html.dark body {
   padding: 0 15px;
   background: var(--surface-1);
 }
+/* AI 助手悬浮钮与面板锚定主内容区：并排的任务详情出现时自动让到它左边 */
+.main.mac-workspace {
+  position: relative;
+}
 .mac-route-tools:has(#tools:empty) {
   display: none;
 }

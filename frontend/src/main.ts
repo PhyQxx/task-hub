@@ -10,6 +10,7 @@ import App from './App.vue'
 import './styles/global.css'
 import './styles/views.css'
 import './styles/macos.css'
+import './styles/ai-assistant.css'
 
 const app = createApp(App)
 app.use(createPinia())
