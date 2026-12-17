@@ -11,6 +11,7 @@ import { aiApi, type AiCapabilities, type DelayImpactPreview, type DelayCompareP
 
 import { ElDatePicker } from 'element-plus'
 import type { Task } from '@/types'
+import type { DelayMitigationOptions, DelayMitigationPreview } from '@/api/ai'
 import type { WeeklyReportPreview } from '@/api/ai'
 
 const push = vi.fn().mockResolvedValue(undefined)
@@ -40,6 +41,8 @@ vi.mock('@/api/ai', async (importOriginal) => ({
     weeklyReportPreview: vi.fn(),
     delayImpactPreview: vi.fn(),
     delayComparePreview: vi.fn(),
+    delayMitigationOptions: vi.fn(),
+    delayMitigationPreview: vi.fn(),
   },
 }))
 vi.mock('element-plus', async (importOriginal) => ({
@@ -987,5 +990,144 @@ describe('延期方案对比', () => {
     await button('单方案推演').trigger('click')
     expect(button('生成延期预览').attributes('disabled')).toBeUndefined()
     expect(wrapper!.find('.delay-error').exists()).toBe(false)
+  })
+})
+
+describe('延期应对只读试算', () => {
+  const caps = { ...allOn, delayImpact: true, delayCompare: true, delayMitigation: true }
+  const candidates: DelayMitigationOptions = {
+    projectId: 'P1', taskId: 'T1',
+    tasks: [{ taskId: 'T2', title: '下游联调', assigneeId: 'm1', assigneeName: '林一', remainingHours: 8 }],
+    members: [
+      { memberId: 'm1', name: '林一', weeklyCapacity: 24 },
+      { memberId: 'm2', name: '周二', weeklyCapacity: 30 },
+    ],
+    warnings: ['仅按项目统计'],
+  }
+  const result: DelayMitigationPreview = {
+    projectId: 'P1', taskId: 'T1', targetTaskId: 'T2', taskTitle: '下游联调',
+    originalAssigneeName: '林一', newAssigneeName: '周二', remainingHours: 8,
+    baselineEnd: '2026-11-20', mitigatedEnd: '2026-11-18',
+    milestones: [{ taskId: 'T3', title: '固定发布', targetDate: '2026-11-19', baselineDate: '2026-11-20', mitigatedDate: '2026-11-18' }],
+    loads: [
+      { memberId: 'm1', name: '林一', weeklyCapacity: 24, baselineHours: 12, mitigatedHours: 4 },
+      { memberId: 'm2', name: '周二', weeklyCapacity: 30, baselineHours: 0, mitigatedHours: 8 },
+    ],
+    warnings: ['不含其他项目工时'], conclusive: true, windowStart: '2026-11-16', windowEnd: '2026-11-20',
+  }
+  const button = (label: string) => wrapper!.findAll('button').find((b) => b.text() === label)!
+  async function select(index: number, id: string) {
+    wrapper!.findAllComponents({ name: 'ElSelect' })[index]!.vm.$emit('update:modelValue', id)
+    await nextTick()
+  }
+  async function enter(openMode: boolean = true) {
+    const start: Task = {
+      id: 'T1', taskId: 'T1', projectId: 'P1', title: '前置开发', status: 'IN_PROGRESS',
+      progress: 20, priority: 'MEDIUM', updatedAt: '', createdAt: '',
+    }
+    useTaskStore().tasks = [start, { ...start, id: 'T9', taskId: 'T9', title: '另一个起点' }]
+    await openPanel()
+    await button('延期推演').trigger('click')
+    await select(0, 'T1')
+    if (openMode) await button('延期应对建议').trigger('click')
+  }
+  async function chooseChoices() {
+    vi.mocked(aiApi.delayMitigationOptions).mockResolvedValue(ok(candidates))
+    await button('加载可调整任务').trigger('click')
+    await flushPromises()
+    await select(1, 'T2')
+    await select(2, 'm2')
+  }
+
+  it('查看者不显示应对模式，仍可使用对比和单方案', async () => {
+    await setup('viewer', caps)
+    await enter(false)
+    expect(button('延期应对建议')).toBeUndefined()
+    expect(button('对比两个方案')).toBeDefined()
+    expect(button('生成延期预览')).toBeDefined()
+    expect(aiApi.delayMitigationOptions).not.toHaveBeenCalled()
+  })
+
+  it('旧后端缺少应对能力时，编辑者只保留原入口', async () => {
+    const { delayMitigation: _unused, ...oldCaps } = caps
+    await setup('owner', oldCaps)
+    await enter(false)
+    expect(button('延期应对建议')).toBeUndefined()
+    expect(button('生成延期预览')).toBeDefined()
+  })
+
+  it('手动选下游任务和不同接手人后才可提交；显示里程碑、区间和容量', async () => {
+    await setup('owner', caps)
+    await enter()
+    expect(aiApi.delayMitigationOptions).not.toHaveBeenCalled()
+    await chooseChoices()
+    expect(aiApi.delayMitigationOptions).toHaveBeenCalledExactlyOnceWith(
+      { projectId: 'P1', taskId: 'T1', delayWorkdays: 1 }, expect.any(AbortSignal),
+    )
+    await select(2, 'm1')
+    expect(button('生成应对预览').attributes('disabled')).toBeDefined()
+    await select(2, 'm2')
+    vi.mocked(aiApi.delayMitigationPreview).mockResolvedValue(ok(result))
+    await button('生成应对预览').trigger('click')
+    await flushPromises()
+    expect(aiApi.delayMitigationPreview).toHaveBeenCalledExactlyOnceWith({
+      projectId: 'P1', taskId: 'T1', delayWorkdays: 1, targetTaskId: 'T2', newAssigneeId: 'm2',
+    }, expect.any(AbortSignal))
+    expect(wrapper!.text()).toContain('2026-11-20（超过目标）')
+    expect(wrapper!.text()).toContain('2026-11-16 至 2026-11-20')
+    expect(wrapper!.text()).toContain('0 小时')
+    const open = vi.fn()
+    window.addEventListener('cmd-open-task', open, { once: true })
+    await wrapper!.get('button[aria-label="查看任务：固定发布"]').trigger('click')
+    expect(open.mock.calls[0]?.[0].detail).toEqual({ taskId: 'T3', manual: false, noticeProjectId: 'P1' })
+    expect(aiApi.taskUpdateCommit).not.toHaveBeenCalled()
+    expect(aiApi.delayImpactPreview).not.toHaveBeenCalled()
+    expect(aiWorkspaceApi.commit).not.toHaveBeenCalled()
+  })
+
+  it('证据不足时保留已知工作量且不将未知显示为零', async () => {
+    await setup('owner', caps)
+    await enter()
+    await chooseChoices()
+    vi.mocked(aiApi.delayMitigationPreview).mockResolvedValue(ok({
+      ...result, conclusive: false, mitigatedEnd: null, remainingHours: null, milestones: [],
+      loads: [{ ...result.loads[1]!, mitigatedHours: null }], windowStart: null, windowEnd: null,
+    }))
+    await button('生成应对预览').trigger('click')
+    await flushPromises()
+    const content = wrapper!.get('.mitigation').text()
+    expect(content).toContain('证据不足，无法判断')
+    expect(content).toContain('剩余工时：未知')
+    expect(content).toContain('0 小时')
+    expect(content).toContain('暂无足够依据给出里程碑日期')
+    expect(content).toContain('比较区间：未知')
+  })
+
+  it('切换源任务或权限阻止迟到的选项和试算结果', async () => {
+    const { store } = await setup('owner', caps)
+    await enter()
+    let resolveChoices!: (value: ReturnType<typeof ok<DelayMitigationOptions>>) => void
+    vi.mocked(aiApi.delayMitigationOptions).mockImplementationOnce(() => new Promise((resolve) => { resolveChoices = resolve }))
+    await button('加载可调整任务').trigger('click')
+    const [, signal] = vi.mocked(aiApi.delayMitigationOptions).mock.calls[0]!
+    await select(0, 'T9')
+    expect(signal.aborted).toBe(true)
+    resolveChoices(ok(candidates))
+    await flushPromises()
+    expect(button('生成应对预览')).toBeUndefined()
+    await select(0, 'T1')
+    await chooseChoices()
+    let resolvePreview!: (value: ReturnType<typeof ok<DelayMitigationPreview>>) => void
+    vi.mocked(aiApi.delayMitigationPreview).mockImplementationOnce(() => new Promise((resolve) => { resolvePreview = resolve }))
+    await button('生成应对预览').trigger('click')
+    const [, previewSignal] = vi.mocked(aiApi.delayMitigationPreview).mock.calls[0]!
+    const auth = useAuthStore()
+    auth.setProjectRoles({ P1: 'viewer', P2: 'viewer' })
+    expect(store.canDelayMitigation).toBe(false)
+    expect(previewSignal.aborted).toBe(true)
+    resolvePreview(ok(result))
+    await flushPromises()
+    expect(wrapper!.find('.mitigation-card').exists()).toBe(false)
+    expect(button('生成延期预览')).toBeDefined()
   })
 })

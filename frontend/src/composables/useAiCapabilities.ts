@@ -12,6 +12,7 @@ const disabled: AiCapabilities = {
   weeklyReport: false,
   delayImpact: false,
   delayCompare: false,
+  delayMitigation: false,
 }
 
 export function useAiCapabilities() {
@@ -38,6 +39,7 @@ export function useAiCapabilities() {
               weeklyReport: data?.weeklyReport === true,
               delayImpact: data?.delayImpact === true,
               delayCompare: data?.delayCompare === true,
+              delayMitigation: data?.delayMitigation === true,
             }
           }
         })

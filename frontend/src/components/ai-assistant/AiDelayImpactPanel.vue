@@ -8,22 +8,37 @@
       <ElButton text size="small" @click="store.closeDelayImpact()">返回聊天</ElButton>
     </header>
     <p class="delay-note">只推演当前项目内的任务依赖，不修改日期、负责人或里程碑目标。工作日按周一至周五计算。</p>
-    <div v-if="store.canDelayCompare" class="delay-actions" aria-label="推演方式" role="group">
+    <div
+      v-if="store.canDelayCompare || store.canDelayMitigation"
+      class="delay-actions"
+      aria-label="推演方式"
+      role="group"
+    >
       <ElButton
         size="small"
-        :type="!comparing ? 'primary' : 'default'"
-        :aria-pressed="!comparing"
-        @click="comparing = false"
+        :type="mode === 'single' ? 'primary' : 'default'"
+        :aria-pressed="mode === 'single'"
+        @click="mode = 'single'"
       >
         单方案推演
       </ElButton>
       <ElButton
+        v-if="store.canDelayCompare"
         size="small"
         :type="comparing ? 'primary' : 'default'"
         :aria-pressed="comparing"
-        @click="comparing = true"
+        @click="mode = 'compare'"
       >
         对比两个方案
+      </ElButton>
+      <ElButton
+        v-if="store.canDelayMitigation"
+        size="small"
+        :type="mode === 'mitigation' ? 'primary' : 'default'"
+        :aria-pressed="mode === 'mitigation'"
+        @click="mode = 'mitigation'"
+      >
+        延期应对建议
       </ElButton>
     </div>
     <form class="delay-controls" @submit.prevent="generate">
@@ -64,7 +79,7 @@
           <ElInputNumber id="delay-workdays" v-model="workdays" aria-label="延期工作日" :step="1" :controls="false" />
         </template>
       </div>
-      <div class="delay-actions">
+      <div v-if="mode !== 'mitigation'" class="delay-actions">
         <ElButton type="primary" native-type="submit" :loading="loading" :disabled="!valid">
           {{ comparing ? '生成方案对比' : '生成延期预览' }}
         </ElButton>
@@ -78,7 +93,12 @@
       {{ comparing ? '正在对比两组延期影响…' : '正在推演下游影响…' }}
     </p>
 
-    <template v-if="comparison">
+    <AiDelayMitigationPanel
+      v-if="mode === 'mitigation' && store.canDelayMitigation"
+      :task-id="validTask ? taskId : ''"
+      :delay-workdays="validDays ? workdays : undefined"
+    />
+    <template v-else-if="comparison">
       <div class="delay-result">
         <h3>源任务</h3>
         <button
@@ -215,6 +235,7 @@ import { ElButton, ElInputNumber, ElOption, ElSelect } from 'element-plus'
 import { aiApi, type DelayComparePreview, type DelayImpactPreview } from '@/api/ai'
 import { useProjectStore, useTaskStore } from '@/stores'
 import { useAiAssistantStore } from '@/stores/aiAssistant'
+import AiDelayMitigationPanel from './AiDelayMitigationPanel.vue'
 
 const store = useAiAssistantStore()
 const projects = useProjectStore()
@@ -240,7 +261,8 @@ const taskId = ref('')
 const workdays = ref<number | undefined>(1)
 const workdaysA = ref<number | undefined>(2)
 const workdaysB = ref<number | undefined>(5)
-const comparing = ref(false)
+const mode = ref<'single' | 'compare' | 'mitigation'>('single')
+const comparing = computed(() => mode.value === 'compare')
 const validTask = computed(() => !!taskId.value && taskChoices.value.some((task) => task.id === taskId.value))
 function validWorkdays(value: number | undefined): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 30
@@ -284,11 +306,11 @@ function invalidate() {
   comparison.value = undefined
   error.value = ''
 }
-watch([taskId, workdays, workdaysA, workdaysB, validTask, comparing], invalidate, { flush: 'sync' })
+watch([taskId, workdays, workdaysA, workdaysB, validTask, mode], invalidate, { flush: 'sync' })
 watch(
   () => store.canDelayCompare,
   (allowed) => {
-    if (!allowed) comparing.value = false
+    if (!allowed && mode.value === 'compare') mode.value = 'single'
   },
   { flush: 'sync' },
 )
@@ -300,8 +322,16 @@ watch(
   { flush: 'sync' },
 )
 
+watch(
+  () => store.canDelayMitigation,
+  (allowed) => {
+    if (!allowed && mode.value === 'mitigation') mode.value = 'single'
+  },
+  { flush: 'sync' },
+)
+
 async function generate() {
-  if (!scoped() || !valid.value || loading.value) return
+  if (mode.value === 'mitigation' || !scoped() || !valid.value || loading.value) return
   invalidate()
   const controller = new AbortController()
   active = controller

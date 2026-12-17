@@ -11,6 +11,7 @@ export interface AiCapabilities {
   weeklyReport?: boolean
   delayImpact?: boolean
   delayCompare?: boolean
+  delayMitigation?: boolean
 }
 
 export interface WorkLogDraft {
@@ -146,7 +147,40 @@ export interface DelayComparePreview {
   warnings: string[]
 }
 
+export interface DelayMitigationInput {
+  projectId: string
+  taskId: string
+  delayWorkdays: number
+}
+export interface DelayMitigationOptions {
+  projectId: string
+  taskId: string
+  tasks: { taskId: string; title: string; assigneeId: string | null; assigneeName: string | null; remainingHours: number | null }[]
+  members: { memberId: string; name: string; weeklyCapacity: number | null }[]
+  warnings: string[]
+}
+export interface DelayMitigationPreview {
+  projectId: string
+  taskId: string
+  targetTaskId: string
+  taskTitle: string
+  originalAssigneeName: string | null
+  newAssigneeName: string
+  remainingHours: number | null
+  baselineEnd: string | null
+  mitigatedEnd: string | null
+  milestones: { taskId: string; title: string; targetDate: string | null; baselineDate: string | null; mitigatedDate: string | null }[]
+  loads: { memberId: string; name: string; weeklyCapacity: number | null; baselineHours: number | null; mitigatedHours: number | null }[]
+  warnings: string[]
+  conclusive: boolean
+  windowStart?: string | null
+  windowEnd?: string | null
+}
 export const aiApi = {
+  delayMitigationOptions: (input: DelayMitigationInput, signal: AbortSignal) =>
+    client.post<ApiResponse<DelayMitigationOptions>>('/ai/delay-impact/mitigation/options', input, { signal }),
+  delayMitigationPreview: (input: DelayMitigationInput & { targetTaskId: string; newAssigneeId: string }, signal: AbortSignal) =>
+    client.post<ApiResponse<DelayMitigationPreview>>('/ai/delay-impact/mitigation/preview', input, { signal }),
   delayComparePreview: (input: DelayCompareInput, signal: AbortSignal) =>
     client.post<ApiResponse<DelayComparePreview>>('/ai/delay-impact/compare', input, { signal }),
   delayImpactPreview: (input: DelayImpactInput, signal: AbortSignal) =>

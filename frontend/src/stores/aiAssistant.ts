@@ -298,6 +298,10 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       ['admin', 'owner', 'member', 'viewer'].includes(roleOf(projectId.value)),
   )
   const canDelayCompare = computed(() => canDelayImpact.value && capabilities.value.delayCompare === true)
+  const canDelayMitigation = computed(
+    () => canDelayImpact.value && capabilities.value.delayMitigation === true &&
+      ['admin', 'owner', 'member'].includes(roleOf(projectId.value)),
+  )
   const delayImpactScope = computed(() => JSON.stringify([auth.memberId, projectId.value]))
   const weeklyReportEnabled = computed(() => capabilities.value.weeklyReport === true)
   const canWeeklyReport = computed(
@@ -322,7 +326,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     () =>
       auth.isLoggedIn &&
       (canTaskUpdate.value || canWeeklyReport.value || canDelayImpact.value ||
-        Object.entries(capabilities.value).some(([key, value]) => key !== 'taskUpdate' && key !== 'weeklyReport' && key !== 'delayImpact' && key !== 'delayCompare' && value)),
+        Object.entries(capabilities.value).some(([key, value]) => key !== 'taskUpdate' && key !== 'weeklyReport' && key !== 'delayImpact' && key !== 'delayCompare' && key !== 'delayMitigation' && value)),
   )
   const projectItems = computed(() => [
     { id: '', label: '全部项目' },
@@ -897,6 +901,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     available,
     canDelayImpact,
     canDelayCompare,
+    canDelayMitigation,
     delayImpactEnabled,
     delayImpactOpen,
     delayImpactScope,
