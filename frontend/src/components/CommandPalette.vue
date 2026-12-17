@@ -166,7 +166,7 @@ const taskItems = computed(() => {
 
 const groups = computed(() =>
   [
-    { title: '项目 AI', items: aiActions.value.filter((item) => aiPrefix.value || item.label.includes(query.value)) },
+    { title: 'AI 助手', items: aiActions.value.filter((item) => aiPrefix.value || item.label.includes(query.value)) },
     { title: '常用操作', items: aiPrefix.value ? [] : actionItems.value.filter((i) => i.label.includes(query.value)) },
     { title: '视图导航', items: navigationItems.filter((i) => i.label.includes(query.value)) },
     { title: '匹配任务', items: taskItems.value },

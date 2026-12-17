@@ -1,4 +1,18 @@
 export { useAuthStore } from './auth'
+export { useAiAssistantStore } from './aiAssistant'
+export type {
+  AiCapability,
+  AiCapabilityInfo,
+  AiCard,
+  AiCardDraft,
+  AiCardEstimate,
+  AiCardRisk,
+  AiCardWorklog,
+  AiChat,
+  AiMessage,
+  AiMode,
+  AiSuggestion,
+} from './aiAssistant'
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { Project, Task, Member, WorkLog, GanttDataVO } from '@/types'
