@@ -12,8 +12,8 @@ import java.util.*;
 @Service
 public class AiDelayImpactService {
     static final int MAX_TASKS = 1_000, MAX_EDGES = 5_000;
-    private static final Set<String> ACTIVE = Set.of("TODO", "PENDING", "IN_PROGRESS", "BLOCKED");
-    private static final Set<String> TYPES = Set.of("FS", "SS", "FF", "SF");
+    static final Set<String> ACTIVE = Set.of("TODO", "PENDING", "IN_PROGRESS", "BLOCKED");
+    static final Set<String> TYPES = Set.of("FS", "SS", "FF", "SF");
     private final JdbcTemplate db;
 
     public AiDelayImpactService(JdbcTemplate db) { this.db = db; }
@@ -33,7 +33,7 @@ public class AiDelayImpactService {
     public record Comparison(String projectId, String taskId, Result scenarioA, Result scenarioB,
                              List<ChangedTask> changedTasks, List<ChangedMilestone> changedMilestones, List<String> warnings) {}
 
-    private record Snapshot(List<Task> tasks, List<Edge> edges) {}
+    record Snapshot(List<Task> tasks, List<Edge> edges) {}
     record Task(String id, String title, String status, LocalDate start, LocalDate end, boolean milestone, LocalDate target) {}
     record Edge(String predecessor, String successor, String type) {}
     record Window(LocalDate start, LocalDate end) {}
@@ -46,7 +46,7 @@ public class AiDelayImpactService {
     @Transactional(readOnly = true)
     public Result preview(String project, String source, int delay, String actor, boolean admin) {
         validateDelay(delay);
-        Snapshot snapshot = readSnapshot(project,source,actor,admin);
+        Snapshot snapshot = readSnapshot(project,source,actor,admin,false);
         return simulate(project,source,delay,snapshot.tasks(),snapshot.edges());
     }
 
@@ -55,17 +55,17 @@ public class AiDelayImpactService {
         validateDelay(delayA);
         validateDelay(delayB);
         if (delayA == delayB) throw new Rejected(400, "方案 A 和方案 B 的延期工作日不能相同");
-        Snapshot snapshot = readSnapshot(project,source,actor,admin);
+        Snapshot snapshot = readSnapshot(project,source,actor,admin,false);
         Result a = simulate(project,source,delayA,snapshot.tasks(),snapshot.edges());
         Result b = simulate(project,source,delayB,snapshot.tasks(),snapshot.edges());
         return differences(a,b);
     }
 
-    private static void validateDelay(int value) {
+    static void validateDelay(int value) {
         if (value < 1 || value > 30) throw new Rejected(400, "延期工作日必须是 1 到 30 的整数");
     }
 
-    private Snapshot readSnapshot(String project, String source, String actor, boolean admin) {
+    Snapshot readSnapshot(String project, String source, String actor, boolean admin, boolean staffOnly) {
         if (!validId(project) || !validId(source)) throw new Rejected(400, "请选择有效的项目和任务");
         if (!validId(actor)) throw new Rejected(401, "请先登录");
         boolean authorized = Boolean.TRUE.equals(db.queryForObject("""
@@ -73,10 +73,10 @@ public class AiDelayImpactService {
                 SELECT 1 FROM members m WHERE m.member_id=? AND m.is_active=1 AND (
                     (?=1 AND LOWER(TRIM(m.role))='admin') OR EXISTS (
                         SELECT 1 FROM project_members pm WHERE pm.project_id=p.project_id
-                        AND pm.member_id=m.member_id AND pm.role IN ('owner','member','viewer')
+                        AND pm.member_id=m.member_id AND (pm.role IN ('owner','member') OR (?=0 AND pm.role='viewer'))
                     )
                 )))
-            """, Boolean.class, project, actor, admin ? 1 : 0));
+            """, Boolean.class, project, actor, admin ? 1 : 0, staffOnly ? 1 : 0));
         if (!authorized) throw new Rejected(403, "无权限查看该项目的延期影响");
 
         List<Task> tasks = db.query("""
@@ -139,6 +139,11 @@ public class AiDelayImpactService {
     private static boolean validId(String id) { return id != null && !id.isBlank() && id.length() <= 64; }
 
     static Result simulate(String project, String source, int delay, List<Task> tasks, List<Edge> edges) {
+        return simulate(project,source,delay,tasks,edges,null,null);
+    }
+
+    static Result simulate(String project, String source, int delay, List<Task> tasks, List<Edge> edges,
+                           String overrideId, Window override) {
         Map<String,Task> map = new HashMap<>();
         tasks.forEach(t -> map.put(t.id(),t));
         Task root = map.get(source);
@@ -168,6 +173,11 @@ public class AiDelayImpactService {
         for (String id : order) {
             if (id.equals(source)) continue;
             var target = map.get(id);
+            if (id.equals(overrideId)) {
+                projected.put(id,override);
+                affected.add(new Affected(id,target.title(),target.start(),target.end(),override.start(),override.end(),0,List.of()));
+                continue;
+            }
             var incoming = in.getOrDefault(id,List.of());
             if (incoming.stream().noneMatch(e -> projected.containsKey(e.predecessor()))) continue;
             if (!active(target.status())) {
@@ -215,7 +225,7 @@ public class AiDelayImpactService {
                 List.copyOf(affected),List.copyOf(milestones),List.copyOf(warnings));
     }
 
-    private static boolean active(String status) { return status != null && ACTIVE.contains(status); }
+    static boolean active(String status) { return status != null && ACTIVE.contains(status); }
 
     private static List<String> reachableOrder(String source, Map<String,List<Edge>> in, Map<String,List<Edge>> out) {
         Set<String> reachable = new HashSet<>();
@@ -242,7 +252,7 @@ public class AiDelayImpactService {
         return order;
     }
 
-    private static LocalDate required(String type, Window predecessor) {
+    static LocalDate required(String type, Window predecessor) {
         if (type.charAt(0)=='S') return predecessor.start();
         return predecessor.end()==null || "FF".equals(type) ? predecessor.end() : plusWorkdays(predecessor.end(),1);
     }
@@ -257,7 +267,7 @@ public class AiDelayImpactService {
         }
     }
 
-    private static boolean workday(LocalDate date) { return date.getDayOfWeek().getValue() <= 5; }
+    static boolean workday(LocalDate date) { return date.getDayOfWeek().getValue() <= 5; }
 
     static LocalDate plusWorkdays(LocalDate from, int businessDays) {
         if (businessDays == 0) return from;
